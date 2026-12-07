@@ -1,0 +1,814 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddBusiness
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Construction
+import androidx.compose.material.icons.outlined.Foundation
+import androidx.compose.material.icons.outlined.HomeWork
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.CategorySummary
+import com.example.data.SITE_ICON_TYPES
+import com.example.data.Site
+import com.example.data.formatInr
+import com.example.ui.theme.SiteKhataMonoStyles
+import com.example.ui.theme.extendedColors
+
+fun siteIconVector(iconType: String): ImageVector =
+  when (iconType) {
+    "home_work" -> Icons.Outlined.HomeWork
+    "construction" -> Icons.Outlined.Construction
+    "foundation" -> Icons.Outlined.Foundation
+    else -> Icons.Outlined.Apartment
+  }
+
+@Composable
+fun SiteKhataHeaderLogoBox(
+  icon: ImageVector,
+  contentDescription: String,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier =
+      modifier
+        .size(36.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(MaterialTheme.colorScheme.primary),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = contentDescription,
+      tint = MaterialTheme.colorScheme.onPrimary,
+      modifier = Modifier.size(20.dp),
+    )
+  }
+}
+
+@Composable
+fun SiteChipPill(
+  label: String,
+  icon: ImageVector,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    onClick = onClick,
+    shape = CircleShape,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = modifier.heightIn(min = 36.dp).testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(16.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+@Composable
+fun HeaderIconButton(
+  icon: ImageVector,
+  contentDescription: String,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier =
+      modifier
+        .minimumInteractiveComponentSize()
+        .size(40.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+        .clickable(onClick = onClick)
+        .testTag(testTag),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = contentDescription,
+      tint = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.size(20.dp),
+    )
+  }
+}
+
+@Composable
+fun StatusBadge(
+  text: String,
+  isPending: Boolean,
+  modifier: Modifier = Modifier,
+  showIcon: Boolean = true,
+) {
+  val ext = MaterialTheme.extendedColors
+  val containerColor = if (isPending) ext.warningContainer else ext.successContainer
+  val contentColor = if (isPending) ext.onWarningContainer else ext.onSuccessContainer
+  val icon = if (isPending) Icons.Outlined.Schedule else Icons.Outlined.CheckCircle
+
+  Surface(
+    shape = CircleShape,
+    color = containerColor,
+    modifier = modifier,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      if (showIcon) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = contentColor,
+          modifier = Modifier.size(14.dp),
+        )
+      }
+      Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = contentColor,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+@Composable
+fun FilterPillChip(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  val containerColor =
+    if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.surfaceContainerLowest
+  val contentColor =
+    if (selected) MaterialTheme.colorScheme.onPrimary
+    else MaterialTheme.colorScheme.onSurfaceVariant
+  val border =
+    if (selected) null
+    else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+
+  Surface(
+    onClick = onClick,
+    shape = CircleShape,
+    color = containerColor,
+    border = border,
+    modifier = modifier.heightIn(min = 36.dp).testTag(testTag),
+  ) {
+    Box(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = contentColor,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun CreateSiteBottomSheet(
+  isSubmitting: Boolean,
+  onDismiss: () -> Unit,
+  onCreateSite: (name: String, shortCode: String, iconType: String) -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var siteName by remember { mutableStateOf("") }
+  var shortCode by remember { mutableStateOf("") }
+  var selectedIcon by remember { mutableStateOf("apartment") }
+  var validationError by remember { mutableStateOf<String?>(null) }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 16.dp)
+          .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = stringResource(R.string.new_site_sheet_title),
+          style = MaterialTheme.typography.headlineMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        IconButton(
+          onClick = onDismiss,
+          modifier = Modifier.testTag("close_new_site_sheet"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.cd_close),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      OutlinedTextField(
+        value = siteName,
+        onValueChange = {
+          siteName = it.take(80)
+          validationError = null
+        },
+        label = { Text(stringResource(R.string.new_site_name_label)) },
+        placeholder = { Text(stringResource(R.string.new_site_name_hint)) },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = siteKhataTextFieldColors(),
+        modifier = Modifier.fillMaxWidth().testTag("new_site_name_input"),
+      )
+
+      OutlinedTextField(
+        value = shortCode,
+        onValueChange = { shortCode = it.take(24) },
+        label = { Text(stringResource(R.string.new_site_code_label)) },
+        placeholder = { Text(stringResource(R.string.new_site_code_hint)) },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = siteKhataTextFieldColors(),
+        modifier = Modifier.fillMaxWidth().testTag("new_site_code_input"),
+      )
+
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.new_site_icon_label),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          SITE_ICON_TYPES.forEach { (key, label) ->
+            val selected = selectedIcon == key
+            Surface(
+              onClick = { selectedIcon = key },
+              shape = CircleShape,
+              color =
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+              border =
+                if (selected) null
+                else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              modifier = Modifier.testTag("site_icon_option_$key"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = siteIconVector(key),
+                  contentDescription = null,
+                  tint =
+                    if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = label,
+                  style = MaterialTheme.typography.labelSmall,
+                  color =
+                    if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      if (validationError != null) {
+        Text(
+          text = validationError!!,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.error,
+        )
+      }
+
+      Button(
+        onClick = {
+          if (siteName.trim().isEmpty()) {
+            validationError = "Please enter a site name."
+          } else {
+            val resolvedCode = shortCode.trim().ifEmpty {
+              siteName.trim().split(" ").firstOrNull().orEmpty().ifEmpty { siteName.trim() }
+            }
+            onCreateSite(siteName.trim(), resolvedCode, selectedIcon)
+          }
+        },
+        enabled = !isSubmitting,
+        shape = RoundedCornerShape(8.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_new_site_button"),
+      ) {
+        if (isSubmitting) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+            strokeWidth = 2.dp,
+          )
+        } else {
+          Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
+          Text(
+            text = stringResource(R.string.action_create_site),
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SitePickerBottomSheet(
+  sites: List<Site>,
+  selectedSiteId: String?,
+  includeAllSitesOption: Boolean,
+  onDismiss: () -> Unit,
+  onSelectSite: (String?) -> Unit,
+  onCreateNewSiteClick: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 16.dp)
+          .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = "Site Chunein",
+          style = MaterialTheme.typography.headlineMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        IconButton(onClick = onDismiss) {
+          Icon(
+            imageVector = Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.cd_close),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      if (includeAllSitesOption) {
+        val isSelected = selectedSiteId == null
+        Surface(
+          onClick = {
+            onSelectSite(null)
+            onDismiss()
+          },
+          shape = RoundedCornerShape(12.dp),
+          color =
+            if (isSelected) MaterialTheme.colorScheme.surfaceContainer
+            else MaterialTheme.colorScheme.surfaceContainerLowest,
+          border =
+            BorderStroke(
+              1.dp,
+              if (isSelected) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.outlineVariant,
+            ),
+          modifier = Modifier.fillMaxWidth().testTag("picker_site_all"),
+        ) {
+          Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Construction,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Text(
+                text = "All Sites (Sabhi)",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            if (isSelected) {
+              Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
+        }
+      }
+
+      sites.forEach { site ->
+        val isSelected = selectedSiteId == site.id
+        Surface(
+          onClick = {
+            onSelectSite(site.id)
+            onDismiss()
+          },
+          shape = RoundedCornerShape(12.dp),
+          color =
+            if (isSelected) MaterialTheme.colorScheme.surfaceContainer
+            else MaterialTheme.colorScheme.surfaceContainerLowest,
+          border =
+            BorderStroke(
+              1.dp,
+              if (isSelected) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.outlineVariant,
+            ),
+          modifier = Modifier.fillMaxWidth().testTag("picker_site_${site.id}"),
+        ) {
+          Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(
+                imageVector = siteIconVector(site.iconType),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Column {
+                Text(
+                  text = site.name,
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (site.shortCode != site.name) {
+                  Text(
+                    text = "Code: ${site.shortCode}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+            if (isSelected) {
+              Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
+        }
+      }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+      OutlinedButton(
+        onClick = {
+          onDismiss()
+          onCreateNewSiteClick()
+        },
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("picker_add_new_site"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.AddBusiness,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+          text = stringResource(R.string.action_new_site),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PayBaakiBottomSheet(
+  category: CategorySummary,
+  isSubmitting: Boolean,
+  onDismiss: () -> Unit,
+  onConfirmPayment: (amount: Long, party: String, note: String) -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var amountText by remember(category.categoryName) { mutableStateOf(category.baaki.toString()) }
+  var partyText by remember(category.categoryName) { mutableStateOf(category.lastParty) }
+  var noteText by remember(category.categoryName) { mutableStateOf("Baaki payment") }
+  var validationError by remember { mutableStateOf<String?>(null) }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 16.dp)
+          .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.pay_sheet_title),
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = category.categoryName,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        IconButton(
+          onClick = onDismiss,
+          modifier = Modifier.testTag("close_pay_sheet"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.cd_close),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.padding(12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = stringResource(R.string.pay_current_baaki),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = formatInr(category.baaki),
+            style = SiteKhataMonoStyles.monoMd,
+            color = MaterialTheme.extendedColors.warning,
+          )
+        }
+      }
+
+      OutlinedTextField(
+        value = amountText,
+        onValueChange = { raw ->
+          amountText = raw.filter { it.isDigit() }.take(10)
+          validationError = null
+        },
+        label = { Text(stringResource(R.string.pay_amount_label)) },
+        placeholder = { Text(stringResource(R.string.pay_amount_hint)) },
+        textStyle = SiteKhataMonoStyles.monoMd,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = siteKhataTextFieldColors(),
+        modifier = Modifier.fillMaxWidth().testTag("pay_amount_input"),
+      )
+
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val halfBaaki = maxOf(1L, category.baaki / 2L)
+        if (category.baaki > 100L) {
+          Surface(
+            onClick = { amountText = halfBaaki.toString() },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          ) {
+            Text(
+              text = "Half (${formatInr(halfBaaki)})",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+          }
+        }
+        Surface(
+          onClick = { amountText = category.baaki.toString() },
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Text(
+            text = "Full (${formatInr(category.baaki)})",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        OutlinedTextField(
+          value = partyText,
+          onValueChange = { partyText = it.take(80) },
+          label = { Text(stringResource(R.string.pay_party_label)) },
+          singleLine = true,
+          shape = RoundedCornerShape(12.dp),
+          colors = siteKhataTextFieldColors(),
+          modifier = Modifier.weight(1f).testTag("pay_party_input"),
+        )
+        OutlinedTextField(
+          value = noteText,
+          onValueChange = { noteText = it.take(200) },
+          label = { Text(stringResource(R.string.pay_note_label)) },
+          singleLine = true,
+          shape = RoundedCornerShape(12.dp),
+          colors = siteKhataTextFieldColors(),
+          modifier = Modifier.weight(1f).testTag("pay_note_input"),
+        )
+      }
+
+      if (validationError != null) {
+        Text(
+          text = validationError!!,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.error,
+        )
+      }
+
+      Button(
+        onClick = {
+          val amt = amountText.toLongOrNull() ?: 0L
+          if (amt <= 0L) {
+            validationError = "Please enter an amount greater than ₹0."
+          } else {
+            onConfirmPayment(
+              amt,
+              partyText.trim().ifEmpty { "Payment Settled" },
+              noteText.trim().ifEmpty { "Baaki payment" },
+            )
+          }
+        },
+        enabled = !isSubmitting,
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("confirm_pay_button"),
+      ) {
+        if (isSubmitting) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+            strokeWidth = 2.dp,
+          )
+        } else {
+          Text(
+            text = stringResource(R.string.action_save_payment),
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun siteKhataTextFieldColors() =
+  OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+  )

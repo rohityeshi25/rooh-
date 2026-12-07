@@ -1,0 +1,142 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Tracks workspace initialization state for an authenticated SiteKhata user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID matching the document ID."
+        },
+        "seeded": {
+          "type": "boolean",
+          "description": "Whether starter construction sites have been initialized once."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "seeded", "createdAt", "updatedAt"]
+    },
+    "Site": {
+      "title": "Site",
+      "description": "A construction site tracked in SiteKhata.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Full display name of the construction site (e.g., BJB Site)."
+        },
+        "shortCode": {
+          "type": "string",
+          "description": "Compact label shown in site chips and history tags (e.g., BJB)."
+        },
+        "iconType": {
+          "type": "string",
+          "enum": ["apartment", "home_work", "construction", "foundation"],
+          "description": "Icon identifier for the site card."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["name", "shortCode", "iconType", "createdAt", "updatedAt"]
+    },
+    "HisabEntry": {
+      "title": "HisabEntry",
+      "description": "A construction ledger bill or payment transaction tied to a site and material/work category.",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Document ID of the parent Site under /users/{userId}/sites."
+        },
+        "siteName": {
+          "type": "string",
+          "description": "Denormalized short site label for passbook display."
+        },
+        "category": {
+          "type": "string",
+          "description": "Material or labour category label (e.g., रेती (Reti))."
+        },
+        "party": {
+          "type": "string",
+          "description": "Vendor, supplier, or worker name."
+        },
+        "detail": {
+          "type": "string",
+          "description": "Optional quantity or note such as trip count, bags, or days."
+        },
+        "entryType": {
+          "type": "string",
+          "enum": ["BILL", "PAYMENT"],
+          "description": "Whether this record is a material/work bill or a standalone payment settlement."
+        },
+        "billAmount": {
+          "type": "integer",
+          "description": "Total bill amount in INR (positive for BILL, 0 for PAYMENT)."
+        },
+        "paidAmount": {
+          "type": "integer",
+          "description": "Amount paid in INR (0..billAmount for BILL, positive for PAYMENT)."
+        },
+        "entryTimeMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds for chronological passbook grouping and display."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "siteId",
+        "siteName",
+        "category",
+        "party",
+        "detail",
+        "entryType",
+        "billAmount",
+        "paidAmount",
+        "entryTimeMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user workspace metadata and initialization state."
+    },
+    "/users/{userId}/sites/{siteId}": {
+      "schema": { "$ref": "#/entities/Site" },
+      "description": "Construction sites owned by the authenticated user."
+    },
+    "/users/{userId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/HisabEntry" },
+      "description": "Material bills and payment settlements owned by the authenticated user."
+    }
+  }
+}

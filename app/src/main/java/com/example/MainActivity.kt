@@ -1,0 +1,443 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.auth.AuthScreen
+import com.example.auth.signOut
+import com.example.data.SiteKhataRepository
+import com.example.ui.components.CreateSiteBottomSheet
+import com.example.ui.components.SitePickerBottomSheet
+import com.example.ui.screens.AddHisabEntryScreen
+import com.example.ui.screens.AllSitesHomeScreen
+import com.example.ui.screens.FullHisabHistoryScreen
+import com.example.ui.screens.SiteLedgerScreen
+import com.example.ui.theme.SiteKhataTheme
+import com.example.viewmodel.SiteKhataViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+const val ROUTE_ALL_SITES = "all_sites_home"
+const val ROUTE_SITE_LEDGER = "site_ledger"
+const val ROUTE_HISTORY = "full_hisab_history"
+const val ROUTE_ADD_ENTRY = "add_hisab_entry"
+
+private data class TopLevelDestination(
+  val route: String,
+  val labelRes: Int,
+  val selectedIcon: ImageVector,
+  val unselectedIcon: ImageVector,
+  val testTag: String,
+)
+
+private val TOP_LEVEL_DESTINATIONS =
+  listOf(
+    TopLevelDestination(
+      route = ROUTE_ALL_SITES,
+      labelRes = R.string.nav_sites,
+      selectedIcon = Icons.Filled.Apartment,
+      unselectedIcon = Icons.Outlined.Apartment,
+      testTag = "nav_sites",
+    ),
+    TopLevelDestination(
+      route = ROUTE_SITE_LEDGER,
+      labelRes = R.string.nav_ledger,
+      selectedIcon = Icons.Filled.AccountBalanceWallet,
+      unselectedIcon = Icons.Outlined.AccountBalanceWallet,
+      testTag = "nav_ledger",
+    ),
+    TopLevelDestination(
+      route = ROUTE_HISTORY,
+      labelRes = R.string.nav_history,
+      selectedIcon = Icons.Filled.History,
+      unselectedIcon = Icons.Outlined.History,
+      testTag = "nav_history",
+    ),
+  )
+
+class MainActivity : ComponentActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    setContent {
+      SiteKhataTheme {
+        SiteKhataAppRoot()
+      }
+    }
+  }
+}
+
+@Composable
+private fun SiteKhataAppRoot() {
+  var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+  DisposableEffect(Unit) {
+    val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
+    Firebase.auth.addAuthStateListener(listener)
+    onDispose { Firebase.auth.removeAuthStateListener(listener) }
+  }
+
+  val user = currentUser
+  if (user == null) {
+    AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+  } else {
+    val uid = user.uid
+    key(uid) {
+      SiteKhataMainShell(
+        currentUserId = uid,
+        userEmail = user.email,
+      )
+    }
+  }
+}
+
+@Composable
+private fun SiteKhataMainShell(
+  currentUserId: String,
+  userEmail: String?,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+
+  val viewModel: SiteKhataViewModel =
+    viewModel(
+      key = currentUserId,
+      factory =
+        viewModelFactory {
+          initializer {
+            val app = checkNotNull(this[APPLICATION_KEY]) {
+              "APPLICATION_KEY missing from CreationExtras"
+            }
+            val databaseId = app.getString(R.string.firestore_database_id)
+            val db = FirebaseFirestore.getInstance(databaseId)
+            SiteKhataViewModel(
+              repository = SiteKhataRepository(db),
+              currentUserId = currentUserId,
+            )
+          }
+        },
+    )
+
+  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val navController = rememberNavController()
+  val backStackEntry by navController.currentBackStackEntryAsState()
+  val currentRoute = backStackEntry?.destination?.route ?: ROUTE_ALL_SITES
+  val isTopLevelRoute = currentRoute != ROUTE_ADD_ENTRY
+
+  val snackbarHostState = remember { SnackbarHostState() }
+  var showCreateSiteSheet by remember { mutableStateOf(false) }
+  var showLedgerSitePicker by remember { mutableStateOf(false) }
+  var showHistorySitePicker by remember { mutableStateOf(false) }
+  var addEntryInitialCategory by remember { mutableStateOf<String?>(null) }
+
+  LaunchedEffect(uiState.statusMessage) {
+    val msg = uiState.statusMessage
+    if (msg != null) {
+      snackbarHostState.showSnackbar(msg)
+      viewModel.clearStatusMessage()
+    }
+  }
+
+  fun navigateTopLevel(route: String) {
+    navController.navigate(route) {
+      popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+      launchSingleTop = true
+      restoreState = true
+    }
+  }
+
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val useNavigationRail = maxWidth >= 840.dp
+
+    Scaffold(
+      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+      containerColor = MaterialTheme.colorScheme.surface,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
+      bottomBar = {
+        if (isTopLevelRoute && !useNavigationRail) {
+          SiteKhataBottomBar(
+            currentRoute = currentRoute,
+            onNavigate = ::navigateTopLevel,
+          )
+        }
+      },
+    ) { innerPadding ->
+      Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        if (isTopLevelRoute && useNavigationRail) {
+          SiteKhataNavRail(
+            currentRoute = currentRoute,
+            onNavigate = ::navigateTopLevel,
+          )
+          VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+          NavHost(
+            navController = navController,
+            startDestination = ROUTE_ALL_SITES,
+          ) {
+            composable(ROUTE_ALL_SITES) {
+              AllSitesHomeScreen(
+                uiState = uiState,
+                userEmail = userEmail,
+                onOpenSiteLedger = { siteId ->
+                  viewModel.selectSite(siteId)
+                  navigateTopLevel(ROUTE_SITE_LEDGER)
+                },
+                onOpenPartyHistory = { siteId, party ->
+                  viewModel.setHistorySiteFilter(siteId)
+                  viewModel.setHistorySearchQuery(party)
+                  navigateTopLevel(ROUTE_HISTORY)
+                },
+                onNewSiteClick = { showCreateSiteSheet = true },
+                onAddHisabClick = {
+                  addEntryInitialCategory = null
+                  navController.navigate(ROUTE_ADD_ENTRY)
+                },
+                onToggleSearch = { viewModel.toggleHomeSearch() },
+                onSearchQueryChange = { viewModel.setHomeSearchQuery(it) },
+                onSignOutClick = {
+                  signOut(credentialManager = credentialManager, scope = scope)
+                },
+              )
+            }
+
+            composable(ROUTE_SITE_LEDGER) {
+              SiteLedgerScreen(
+                uiState = uiState,
+                onSwitchSiteClick = { showLedgerSitePicker = true },
+                onAddEntryClick = { preselectedCategory ->
+                  addEntryInitialCategory = preselectedCategory
+                  navController.navigate(ROUTE_ADD_ENTRY)
+                },
+                onSelectTab = { viewModel.setLedgerTab(it) },
+                onSelectCategoryFilter = { viewModel.setCategoryFilter(it) },
+                onSelectCategorySort = { viewModel.setCategorySort(it) },
+                onRecordPayment = { site, category, party, note, amount ->
+                  viewModel.recordPayment(
+                    site = site,
+                    category = category,
+                    party = party,
+                    detail = note,
+                    paidAmount = amount,
+                  )
+                },
+                onDeleteEntry = { entryId -> viewModel.deleteEntry(entryId) },
+              )
+            }
+
+            composable(ROUTE_HISTORY) {
+              FullHisabHistoryScreen(
+                uiState = uiState,
+                onSwitchSiteFilterClick = { showHistorySitePicker = true },
+                onSearchQueryChange = { viewModel.setHistorySearchQuery(it) },
+                onSelectTypeFilter = { viewModel.setHistoryTypeFilter(it) },
+              )
+            }
+
+            composable(ROUTE_ADD_ENTRY) {
+              AddHisabEntryScreen(
+                activeSite = uiState.activeSite,
+                initialCategory = addEntryInitialCategory,
+                isSubmitting = uiState.isSubmitting,
+                onBackClick = { navController.popBackStack() },
+                onSwitchSiteClick = { showLedgerSitePicker = true },
+                onSaveEntry = { site, category, party, detail, billAmount, paidAmount ->
+                  viewModel.addBillEntry(
+                    site = site,
+                    category = category,
+                    party = party,
+                    detail = detail,
+                    billAmount = billAmount,
+                    paidAmount = paidAmount,
+                    onSuccess = { navController.popBackStack() },
+                  )
+                },
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (showCreateSiteSheet) {
+    CreateSiteBottomSheet(
+      isSubmitting = uiState.isSubmitting,
+      onDismiss = { showCreateSiteSheet = false },
+      onCreateSite = { name, shortCode, iconType ->
+        viewModel.createSite(name = name, shortCode = shortCode, iconType = iconType) {
+          showCreateSiteSheet = false
+        }
+      },
+    )
+  }
+
+  if (showLedgerSitePicker) {
+    SitePickerBottomSheet(
+      sites = uiState.sites,
+      selectedSiteId = uiState.activeSite?.id,
+      includeAllSitesOption = false,
+      onDismiss = { showLedgerSitePicker = false },
+      onSelectSite = { siteId ->
+        if (siteId != null) viewModel.selectSite(siteId)
+      },
+      onCreateNewSiteClick = { showCreateSiteSheet = true },
+    )
+  }
+
+  if (showHistorySitePicker) {
+    SitePickerBottomSheet(
+      sites = uiState.sites,
+      selectedSiteId = uiState.historySiteId,
+      includeAllSitesOption = true,
+      onDismiss = { showHistorySitePicker = false },
+      onSelectSite = { siteId -> viewModel.setHistorySiteFilter(siteId) },
+      onCreateNewSiteClick = { showCreateSiteSheet = true },
+    )
+  }
+}
+
+@Composable
+private fun SiteKhataBottomBar(
+  currentRoute: String,
+  onNavigate: (String) -> Unit,
+) {
+  androidx.compose.foundation.layout.Column {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    NavigationBar(
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      contentColor = MaterialTheme.colorScheme.onSurface,
+      windowInsets = WindowInsets.navigationBars,
+      tonalElevation = 0.dp,
+    ) {
+      TOP_LEVEL_DESTINATIONS.forEach { dest ->
+        val selected = currentRoute == dest.route
+        NavigationBarItem(
+          selected = selected,
+          onClick = { onNavigate(dest.route) },
+          icon = {
+            Icon(
+              imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+              contentDescription = stringResource(dest.labelRes),
+            )
+          },
+          label = {
+            Text(
+              text = stringResource(dest.labelRes),
+              style = MaterialTheme.typography.labelSmall,
+            )
+          },
+          colors =
+            NavigationBarItemDefaults.colors(
+              selectedIconColor = MaterialTheme.colorScheme.primary,
+              selectedTextColor = MaterialTheme.colorScheme.primary,
+              indicatorColor = MaterialTheme.colorScheme.surfaceContainer,
+              unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+          modifier = Modifier.testTag(dest.testTag),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SiteKhataNavRail(
+  currentRoute: String,
+  onNavigate: (String) -> Unit,
+) {
+  NavigationRail(
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+  ) {
+    TOP_LEVEL_DESTINATIONS.forEach { dest ->
+      val selected = currentRoute == dest.route
+      NavigationRailItem(
+        selected = selected,
+        onClick = { onNavigate(dest.route) },
+        icon = {
+          Icon(
+            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+            contentDescription = stringResource(dest.labelRes),
+          )
+        },
+        label = {
+          Text(
+            text = stringResource(dest.labelRes),
+            style = MaterialTheme.typography.labelSmall,
+          )
+        },
+        colors =
+          NavigationRailItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.primary,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            indicatorColor = MaterialTheme.colorScheme.surfaceContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          ),
+        modifier = Modifier.testTag(dest.testTag),
+      )
+    }
+  }
+}

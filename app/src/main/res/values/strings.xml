@@ -1,0 +1,105 @@
+<resources>
+    <string name="app_name">SiteKhata</string>
+    <string name="app_tagline">Aasan Hisab-Kitab</string>
+    <string name="app_tagline_ledger">Hisab-Kitab</string>
+
+    <!-- Auth -->
+    <string name="auth_title">SiteKhata</string>
+    <string name="auth_subtitle">Aasan Hisab-Kitab for every construction site</string>
+    <string name="auth_description">Track Reti, Khadi, Cement, Mistri bills, partial payments, and pending baaki synced safely to your account.</string>
+    <string name="auth_sign_in_google">Sign in with Google</string>
+    <string name="auth_signing_in">Signing in…</string>
+    <string name="auth_sign_out">Sign out</string>
+
+    <!-- Navigation -->
+    <string name="nav_sites">Sites</string>
+    <string name="nav_ledger">Ledger</string>
+    <string name="nav_history">History</string>
+
+    <!-- Home -->
+    <string name="action_new_site">Nayi Site</string>
+    <string name="action_add_hisab">Naya Hisab Likhein</string>
+    <string name="label_kul_baaki_all_sites">Kul Baaki (All Sites)</string>
+    <string name="label_total_bill">Total Bill</string>
+    <string name="label_total_diya_paid">Total Diya (Paid)</string>
+    <string name="label_tap_to_open">Tap to open</string>
+    <string name="label_hisab_dekhein">Hisab Dekhein</string>
+    <string name="label_no_entries_yet">Abhi koi entry nahi</string>
+    <string name="label_party_naam_baaki">Party / Naam Baaki</string>
+    <string name="label_baaki">Baaki</string>
+    <string name="label_all_paid">All Paid</string>
+    <string name="placeholder_search_sites">Search site, party, ya material…</string>
+    <string name="empty_sites_title">Abhi koi site nahi</string>
+    <string name="empty_sites_subtitle">Nayi Site banayein aur apna hisab shuru karein.</string>
+    <string name="empty_party_title">Sabhi party ka hisab clear hai</string>
+
+    <!-- New Site Dialog / Sheet -->
+    <string name="new_site_sheet_title">Nayi Site Banayein</string>
+    <string name="new_site_name_label">Site ka Naam</string>
+    <string name="new_site_name_hint">e.g. BJB Site, Shanti Nagar</string>
+    <string name="new_site_code_label">Short Label (Chip)</string>
+    <string name="new_site_code_hint">e.g. BJB</string>
+    <string name="new_site_icon_label">Site Type</string>
+    <string name="action_create_site">Site Save Karein</string>
+    <string name="action_cancel">Cancel</string>
+
+    <!-- Site Ledger -->
+    <string name="label_kitna_baaki_pending">Kitna Baaki (Pending)</string>
+    <string name="label_total_baaki">Total Baaki</string>
+    <string name="label_total_dena_tha">Total Dena Tha</string>
+    <string name="label_kitna_diya_paid">Kitna Diya (Paid)</string>
+    <string name="action_add_site_entry">Add Site Entry</string>
+    <string name="tab_materials">Materials</string>
+    <string name="tab_entries">Entries</string>
+    <string name="badge_baaki_hai">Baaki Hai</string>
+    <string name="badge_paid">Paid</string>
+    <string name="action_pay_baaki">Pay Baaki</string>
+    <string name="label_bill_short">Bill</string>
+    <string name="label_diya_short">Diya</string>
+
+    <!-- Pay Baaki Sheet -->
+    <string name="pay_sheet_title">Record Payment (Diya)</string>
+    <string name="pay_current_baaki">Current Baaki</string>
+    <string name="pay_amount_label">Amount Paid Now (₹)</string>
+    <string name="pay_amount_hint">e.g. 2000</string>
+    <string name="pay_party_label">Party / Naam</string>
+    <string name="pay_note_label">Note (Optional)</string>
+    <string name="action_save_payment">Save Payment</string>
+
+    <!-- Add Hisab Entry -->
+    <string name="add_entry_title">Naya Hisab Likhein</string>
+    <string name="add_entry_subtitle">Auto-calculated · No mistake</string>
+    <string name="add_entry_step_category">1. Material ya Kaam chunein</string>
+    <string name="add_entry_step_party">2. Party / Naam</string>
+    <string name="add_entry_party_hint">Supplier ya mistri ka naam</string>
+    <string name="add_entry_detail_label">Detail (Trip, Bora, Din)</string>
+    <string name="add_entry_detail_hint">e.g. 4 trip, 50 bag, 2 din</string>
+    <string name="add_entry_step_amounts">3. Bill aur Payment (₹)</string>
+    <string name="add_entry_total_bill">Total Bill (₹)</string>
+    <string name="add_entry_kitna_diya">Kitna Diya (₹)</string>
+    <string name="chip_zero_paid">Abhi ₹0 Diya</string>
+    <string name="chip_full_paid">Poora Paid</string>
+    <string name="label_auto_baaki">Auto Baaki (Total − Diya)</string>
+    <string name="action_save_hisab">Hisab Save Karein</string>
+
+    <!-- History -->
+    <string name="history_title">Poori History</string>
+    <string name="history_subtitle">Har Bill aur Payment</string>
+    <string name="history_search_hint">Party, material, ya trip khojein…</string>
+    <string name="label_kul_diya">Kul Diya</string>
+    <string name="label_kul_baaki">Kul Baaki</string>
+    <string name="filter_bills">Bills</string>
+    <string name="filter_payments">Payments (Diya)</string>
+    <string name="empty_history_title">Koi hisab nahi mila</string>
+    <string name="empty_history_subtitle">Doosra naam ya filter try karein.</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_app_logo">SiteKhata Logo</string>
+    <string name="cd_search">Search sites or parties</string>
+    <string name="cd_filter">Filter entries</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_close">Close sheet</string>
+    <string name="cd_switch_site">Switch construction site</string>
+    <string name="cd_account">Account options</string>
+    <string name="cd_delete_entry">Delete entry</string>
+</resources>

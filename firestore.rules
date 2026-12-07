@@ -1,0 +1,167 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.seeded is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSite(data) {
+      return data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 80 &&
+             data.shortCode is string &&
+             data.shortCode.size() >= 1 &&
+             data.shortCode.size() <= 24 &&
+             data.iconType is string &&
+             data.iconType in ['apartment', 'home_work', 'construction', 'foundation'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHisabEntry(data) {
+      return isValidId(data.siteId) &&
+             data.siteName is string &&
+             data.siteName.size() >= 1 &&
+             data.siteName.size() <= 80 &&
+             data.category is string &&
+             data.category.size() >= 1 &&
+             data.category.size() <= 80 &&
+             data.party is string &&
+             data.party.size() >= 1 &&
+             data.party.size() <= 80 &&
+             data.detail is string &&
+             data.detail.size() <= 200 &&
+             data.entryType is string &&
+             data.entryType in ['BILL', 'PAYMENT'] &&
+             data.billAmount is int &&
+             data.billAmount >= 0 &&
+             data.billAmount <= 1000000000 &&
+             data.paidAmount is int &&
+             data.paidAmount >= 0 &&
+             data.paidAmount <= 1000000000 &&
+             (
+               (data.entryType == 'BILL' && data.billAmount > 0 && data.paidAmount <= data.billAmount) ||
+               (data.entryType == 'PAYMENT' && data.billAmount == 0 && data.paidAmount > 0)
+             ) &&
+             data.entryTimeMillis is int &&
+             data.entryTimeMillis > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'seeded', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'seeded', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /sites/{siteId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(siteId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(siteId) &&
+                         incoming().keys().hasAll(['name', 'shortCode', 'iconType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'shortCode', 'iconType', 'createdAt', 'updatedAt']) &&
+                         isValidSite(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(siteId) &&
+                         isValidSite(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortCode', 'iconType', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(siteId);
+      }
+
+      match /entries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         incoming().keys().hasAll([
+                           'siteId', 'siteName', 'category', 'party', 'detail',
+                           'entryType', 'billAmount', 'paidAmount', 'entryTimeMillis',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'siteId', 'siteName', 'category', 'party', 'detail',
+                           'entryType', 'billAmount', 'paidAmount', 'entryTimeMillis',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidHisabEntry(incoming()) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/sites/$(incoming().siteId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         isValidHisabEntry(incoming()) &&
+                         incoming().siteId == existing().siteId &&
+                         incoming().entryType == existing().entryType &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'siteName', 'category', 'party', 'detail',
+                           'billAmount', 'paidAmount', 'entryTimeMillis', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+      }
+    }
+  }
+}

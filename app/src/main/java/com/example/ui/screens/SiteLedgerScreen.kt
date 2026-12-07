@@ -1,0 +1,887 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Construction
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.CategorySummary
+import com.example.data.HisabEntry
+import com.example.data.Site
+import com.example.data.formatInr
+import com.example.ui.components.FilterPillChip
+import com.example.ui.components.HeaderIconButton
+import com.example.ui.components.PayBaakiBottomSheet
+import com.example.ui.components.SiteChipPill
+import com.example.ui.components.SiteKhataHeaderLogoBox
+import com.example.ui.components.StatusBadge
+import com.example.ui.theme.SiteKhataMonoStyles
+import com.example.ui.theme.extendedColors
+import com.example.viewmodel.CategoryFilter
+import com.example.viewmodel.CategorySort
+import com.example.viewmodel.LedgerTab
+import com.example.viewmodel.SiteKhataUiState
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SiteLedgerScreen(
+  uiState: SiteKhataUiState,
+  onSwitchSiteClick: () -> Unit,
+  onAddEntryClick: (preselectedCategory: String?) -> Unit,
+  onSelectTab: (LedgerTab) -> Unit,
+  onSelectCategoryFilter: (CategoryFilter) -> Unit,
+  onSelectCategorySort: (CategorySort) -> Unit,
+  onRecordPayment: (site: Site, category: String, party: String, note: String, amount: Long) -> Unit,
+  onDeleteEntry: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val activeSite = uiState.activeSite
+  var payingCategory by remember { mutableStateOf<CategorySummary?>(null) }
+  var showFilterSheet by remember { mutableStateOf(false) }
+  var entryToDelete by remember { mutableStateOf<HisabEntry?>(null) }
+
+  Column(
+    modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+  ) {
+    // Sticky Top App Header matching Stitch BJB Site Ledger
+    Surface(
+      color = MaterialTheme.colorScheme.surface,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column {
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .statusBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            SiteKhataHeaderLogoBox(
+              icon = Icons.Outlined.Construction,
+              contentDescription = stringResource(R.string.cd_app_logo),
+            )
+            Column {
+              Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+              )
+              Text(
+                text = stringResource(R.string.app_tagline_ledger),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+          }
+
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            SiteChipPill(
+              label = "Site: ${activeSite?.shortCode ?: "None"}",
+              icon = Icons.Outlined.Apartment,
+              onClick = onSwitchSiteClick,
+              testTag = "ledger_site_chip",
+            )
+            HeaderIconButton(
+              icon = Icons.Outlined.Tune,
+              contentDescription = stringResource(R.string.cd_filter),
+              onClick = { showFilterSheet = true },
+              testTag = "ledger_filter_button",
+            )
+          }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      }
+    }
+
+    // Main Content
+    Box(
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+      contentAlignment = Alignment.TopCenter,
+    ) {
+      LazyColumn(
+        modifier = Modifier.fillMaxSize().widthIn(max = 600.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        // Grand Total Hero Summary Card
+        item(key = "ledger_hero") {
+          SiteHeroSummaryCard(
+            baaki = uiState.activeSiteBaaki,
+            totalBill = uiState.activeSiteTotalBill,
+            totalPaid = uiState.activeSiteTotalPaid,
+            hasSite = activeSite != null,
+            onAddEntryClick = { onAddEntryClick(null) },
+          )
+        }
+
+        // Segmented View Tabs (Materials | Entries)
+        item(key = "segmented_tabs") {
+          SegmentedLedgerTabs(
+            selectedTab = uiState.ledgerTab,
+            onSelectTab = onSelectTab,
+          )
+        }
+
+        if (uiState.ledgerTab == LedgerTab.MATERIALS) {
+          // Filter Chips Row
+          item(key = "material_filter_chips") {
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FilterPillChip(
+                label = "Baaki Hai (${uiState.activeSiteBaakiCategoryCount})",
+                selected = uiState.categoryFilter == CategoryFilter.BAAKI_ONLY,
+                onClick = { onSelectCategoryFilter(CategoryFilter.BAAKI_ONLY) },
+                testTag = "chip_filter_baaki",
+              )
+              FilterPillChip(
+                label = "All Categories (${uiState.activeSiteCategorySummaries.size})",
+                selected = uiState.categoryFilter == CategoryFilter.ALL,
+                onClick = { onSelectCategoryFilter(CategoryFilter.ALL) },
+                testTag = "chip_filter_all",
+              )
+              FilterPillChip(
+                label = "Paid",
+                selected = uiState.categoryFilter == CategoryFilter.PAID_ONLY,
+                onClick = { onSelectCategoryFilter(CategoryFilter.PAID_ONLY) },
+                testTag = "chip_filter_paid",
+              )
+            }
+          }
+
+          val visibleCategories = uiState.filteredActiveSiteCategories
+          if (visibleCategories.isEmpty()) {
+            item(key = "empty_categories") {
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(
+                  modifier = Modifier.padding(24.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text =
+                      if (uiState.categoryFilter == CategoryFilter.BAAKI_ONLY) {
+                        "Koi baaki pending nahi hai"
+                      } else {
+                        "Is filter mein koi category nahi"
+                      },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = "Naya bill add karein ya All Categories dekhein.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                  )
+                }
+              }
+            }
+          } else {
+            items(
+              items = visibleCategories,
+              key = { "cat_${it.categoryName}" },
+            ) { cat ->
+              CategoryLedgerCard(
+                category = cat,
+                onPayBaakiClick = { payingCategory = cat },
+                onQuickAddClick = { onAddEntryClick(cat.categoryName) },
+              )
+            }
+          }
+        } else {
+          // Panel 2: Daily Entries
+          val siteEntries = uiState.activeSiteEntries
+          if (siteEntries.isEmpty()) {
+            item(key = "empty_entries") {
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(
+                  modifier = Modifier.padding(24.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text = stringResource(R.string.label_no_entries_yet),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = "Add Site Entry button se pehla bill likhein.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                  )
+                }
+              }
+            }
+          } else {
+            items(
+              items = siteEntries,
+              key = { "entry_${it.id}" },
+            ) { entry ->
+              DailyEntryCard(
+                entry = entry,
+                onDeleteClick = { entryToDelete = entry },
+              )
+            }
+          }
+        }
+
+        item(key = "ledger_bottom_spacer") { Spacer(Modifier.height(8.dp)) }
+      }
+    }
+  }
+
+  // Pay Baaki Modal Sheet
+  val catForPayment = payingCategory
+  if (catForPayment != null && activeSite != null) {
+    PayBaakiBottomSheet(
+      category = catForPayment,
+      isSubmitting = uiState.isSubmitting,
+      onDismiss = { payingCategory = null },
+      onConfirmPayment = { amount, party, note ->
+        onRecordPayment(activeSite, catForPayment.categoryName, party, note, amount)
+        payingCategory = null
+      },
+    )
+  }
+
+  // Filter & Sort Sheet
+  if (showFilterSheet) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+      onDismissRequest = { showFilterSheet = false },
+      sheetState = sheetState,
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+    ) {
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "Filter & Sort Ledger",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          IconButton(onClick = { showFilterSheet = false }) {
+            Icon(
+              imageVector = Icons.Outlined.Close,
+              contentDescription = stringResource(R.string.cd_close),
+            )
+          }
+        }
+
+        Text(
+          text = "Filter Materials",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FilterPillChip(
+            label = "Baaki Hai",
+            selected = uiState.categoryFilter == CategoryFilter.BAAKI_ONLY,
+            onClick = { onSelectCategoryFilter(CategoryFilter.BAAKI_ONLY) },
+            testTag = "sheet_filter_baaki",
+          )
+          FilterPillChip(
+            label = "All",
+            selected = uiState.categoryFilter == CategoryFilter.ALL,
+            onClick = { onSelectCategoryFilter(CategoryFilter.ALL) },
+            testTag = "sheet_filter_all",
+          )
+          FilterPillChip(
+            label = "Paid",
+            selected = uiState.categoryFilter == CategoryFilter.PAID_ONLY,
+            onClick = { onSelectCategoryFilter(CategoryFilter.PAID_ONLY) },
+            testTag = "sheet_filter_paid",
+          )
+        }
+
+        Text(
+          text = "Sort Order",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FilterPillChip(
+            label = "Default",
+            selected = uiState.categorySort == CategorySort.DEFAULT,
+            onClick = { onSelectCategorySort(CategorySort.DEFAULT) },
+            testTag = "sheet_sort_default",
+          )
+          FilterPillChip(
+            label = "Highest Baaki",
+            selected = uiState.categorySort == CategorySort.HIGHEST_BAAKI,
+            onClick = { onSelectCategorySort(CategorySort.HIGHEST_BAAKI) },
+            testTag = "sheet_sort_baaki",
+          )
+          FilterPillChip(
+            label = "Highest Bill",
+            selected = uiState.categorySort == CategorySort.HIGHEST_BILL,
+            onClick = { onSelectCategorySort(CategorySort.HIGHEST_BILL) },
+            testTag = "sheet_sort_bill",
+          )
+        }
+      }
+    }
+  }
+
+  // Delete confirmation dialog
+  val pendingDelete = entryToDelete
+  if (pendingDelete != null) {
+    AlertDialog(
+      onDismissRequest = { entryToDelete = null },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      title = {
+        Text(
+          text = "Delete Entry?",
+          style = MaterialTheme.typography.headlineMedium,
+        )
+      },
+      text = {
+        Text(
+          text = "Remove ${pendingDelete.category} (${pendingDelete.party}) from this site's ledger?",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDeleteEntry(pendingDelete.id)
+            entryToDelete = null
+          },
+          modifier = Modifier.testTag("confirm_delete_entry_button"),
+        ) {
+          Text("Delete", color = MaterialTheme.colorScheme.error)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { entryToDelete = null }) {
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
+    )
+  }
+}
+
+@Composable
+private fun SiteHeroSummaryCard(
+  baaki: Long,
+  totalBill: Long,
+  totalPaid: Long,
+  hasSite: Boolean,
+  onAddEntryClick: () -> Unit,
+) {
+  val ext = MaterialTheme.extendedColors
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shadowElevation = 1.dp,
+    modifier = Modifier.fillMaxWidth().testTag("site_ledger_hero_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.label_kitna_baaki_pending),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = formatInr(baaki),
+            style = SiteKhataMonoStyles.displayMobile,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+        StatusBadge(
+          text =
+            if (baaki > 0L) stringResource(R.string.label_total_baaki)
+            else stringResource(R.string.badge_paid),
+          isPending = baaki > 0L,
+        )
+      }
+
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(12.dp),
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.label_total_dena_tha),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = formatInr(totalBill),
+            style = SiteKhataMonoStyles.monoMd,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+        VerticalDivider(
+          color = MaterialTheme.colorScheme.outlineVariant,
+          modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.label_kitna_diya_paid),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = formatInr(totalPaid),
+            style = SiteKhataMonoStyles.monoMd,
+            color = ext.success,
+          )
+        }
+      }
+
+      Button(
+        onClick = onAddEntryClick,
+        enabled = hasSite,
+        shape = RoundedCornerShape(8.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+        modifier =
+          Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ledger_add_site_entry_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Add,
+          contentDescription = null,
+          modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+          text = stringResource(R.string.action_add_site_entry),
+          style = MaterialTheme.typography.labelLarge,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SegmentedLedgerTabs(
+  selectedTab: LedgerTab,
+  onSelectTab: (LedgerTab) -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Row(
+      modifier = Modifier.padding(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      LedgerTabButton(
+        label = stringResource(R.string.tab_materials),
+        selected = selectedTab == LedgerTab.MATERIALS,
+        onClick = { onSelectTab(LedgerTab.MATERIALS) },
+        testTag = "tab_materials",
+        modifier = Modifier.weight(1f),
+      )
+      LedgerTabButton(
+        label = stringResource(R.string.tab_entries),
+        selected = selectedTab == LedgerTab.ENTRIES,
+        onClick = { onSelectTab(LedgerTab.ENTRIES) },
+        testTag = "tab_entries",
+        modifier = Modifier.weight(1f),
+      )
+    }
+  }
+}
+
+@Composable
+private fun LedgerTabButton(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(8.dp),
+    color =
+      if (selected) MaterialTheme.colorScheme.surfaceContainerLowest
+      else MaterialTheme.colorScheme.surfaceContainer,
+    shadowElevation = if (selected) 1.dp else 0.dp,
+    modifier = modifier.heightIn(min = 40.dp).testTag(testTag),
+  ) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color =
+          if (selected) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+@Composable
+private fun CategoryLedgerCard(
+  category: CategorySummary,
+  onPayBaakiClick: () -> Unit,
+  onQuickAddClick: () -> Unit,
+) {
+  if (category.totalBill == 0L) {
+    Surface(
+      onClick = onQuickAddClick,
+      shape = RoundedCornerShape(12.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerLowest,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      modifier = Modifier.fillMaxWidth().testTag("zero_category_${category.categoryName}"),
+    ) {
+      Row(
+        modifier = Modifier.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = category.categoryName,
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text = formatInr(0L),
+          style = SiteKhataMonoStyles.monoSm,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    return
+  }
+
+  val animatedProgress by
+    animateFloatAsState(
+      targetValue = (category.paidPercent / 100f).coerceIn(0f, 1f),
+      label = "category_paid_progress",
+    )
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = Modifier.fillMaxWidth().testTag("category_card_${category.categoryName}"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+          Text(
+            text = category.categoryName,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = "Bill ${formatInr(category.totalBill)} · Diya ${formatInr(category.totalPaid)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        StatusBadge(
+          text =
+            if (category.baaki > 0L) stringResource(R.string.badge_baaki_hai)
+            else stringResource(R.string.badge_paid),
+          isPending = category.baaki > 0L,
+        )
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .height(8.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.surfaceContainer),
+        ) {
+          Box(
+            modifier =
+              Modifier.fillMaxWidth(animatedProgress)
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(
+                  if (category.baaki == 0L) MaterialTheme.extendedColors.success
+                  else MaterialTheme.colorScheme.primary
+                ),
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "${category.paidPercent}% paid",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = "Baaki ${formatInr(category.baaki)}",
+            style = SiteKhataMonoStyles.monoMd,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+      }
+
+      if (category.baaki > 0L) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.End,
+        ) {
+          Button(
+            onClick = onPayBaakiClick,
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+            modifier =
+              Modifier.heightIn(min = 40.dp).testTag("pay_baaki_button_${category.categoryName}"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Payments,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = stringResource(R.string.action_pay_baaki),
+              style = MaterialTheme.typography.labelLarge,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DailyEntryCard(
+  entry: HisabEntry,
+  onDeleteClick: () -> Unit,
+) {
+  val ext = MaterialTheme.extendedColors
+  val isPaymentOnly = entry.entryType == "PAYMENT"
+  val baaki = entry.baakiAmount
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = Modifier.fillMaxWidth().testTag("daily_entry_card_${entry.id}"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+          Text(
+            text = entry.category,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          val detailPart = if (entry.detail.isNotBlank()) " · ${entry.detail}" else ""
+          Text(
+            text = "Party: ${entry.party}$detailPart",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          StatusBadge(
+            text =
+              if (isPaymentOnly) "Diya"
+              else if (baaki > 0L) stringResource(R.string.label_baaki)
+              else stringResource(R.string.badge_paid),
+            isPending = !isPaymentOnly && baaki > 0L,
+            showIcon = false,
+          )
+          Icon(
+            imageVector = Icons.Outlined.DeleteOutline,
+            contentDescription = stringResource(R.string.cd_delete_entry),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier =
+              Modifier.size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onDeleteClick)
+                .padding(6.dp)
+                .testTag("delete_entry_${entry.id}"),
+          )
+        }
+      }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+      Row(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.label_bill_short),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = formatInr(entry.billAmount),
+            style = SiteKhataMonoStyles.monoSm,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.label_diya_short),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = formatInr(entry.paidAmount),
+            style = SiteKhataMonoStyles.monoSm,
+            color = ext.success,
+          )
+        }
+        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+          Text(
+            text = stringResource(R.string.label_baaki),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = formatInr(baaki),
+            style = SiteKhataMonoStyles.monoSm,
+            color = if (baaki > 0L) ext.warning else ext.success,
+          )
+        }
+      }
+    }
+  }
+}
