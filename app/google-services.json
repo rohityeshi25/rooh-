@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "707239131479-9p8c83kl7cpfe5lnjucc8349qoaa21va.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.sitekhata.kmrxvz",
+            "certificate_hash": "40c7ed7e24ba6dc84b4fed8b01e6125be33dcee5"
+          }
+        },
+        {
           "client_id": "707239131479-arfegqqkl70av4t1d9aal2k7c575hsrn.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -64,6 +72,14 @@
           "android_info": {
             "package_name": "com.aistudio.sitekhata.xatcun",
             "certificate_hash": "83b205ba9f97f2018927ed06899fe64a27a5fd5f"
+          }
+        },
+        {
+          "client_id": "707239131479-9keo3v3muvbu85rg42ednn7noh098l0o.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.sitekhata.xatcun",
+            "certificate_hash": "40c7ed7e24ba6dc84b4fed8b01e6125be33dcee5"
           }
         },
         {
