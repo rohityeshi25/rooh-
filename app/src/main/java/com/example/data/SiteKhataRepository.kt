@@ -163,7 +163,7 @@ class SiteKhataRepository(
         mapOf(
           "siteId" to "site_bjb",
           "siteName" to "BJB",
-          "category" to "à¤°à¥‡à¤¤à¥€ (Reti)",
+          "category" to "रेती (Reti)",
           "party" to "rn",
           "detail" to "reti 4 trip",
           "entryType" to "BILL",
@@ -179,7 +179,7 @@ class SiteKhataRepository(
         mapOf(
           "siteId" to "site_bjb",
           "siteName" to "BJB",
-          "category" to "à¤–à¤¡à¤¼à¥€ (Khadi)",
+          "category" to "खड़ी (Khadi)",
           "party" to "Local Supplier",
           "detail" to "khadi supply",
           "entryType" to "BILL",
@@ -222,7 +222,8 @@ class SiteKhataRepository(
 
       val docRef = db.collection("users").document(uid).collection("sites").document()
       docPath = docRef.path
-      val payload = mutableMapOf<String, Any>(
+      val payload =
+        mapOf(
           "name" to cleanName,
           "shortCode" to cleanCode,
           "iconType" to cleanIcon,
@@ -264,12 +265,12 @@ class SiteKhataRepository(
       require(cleanSiteId.isNotEmpty()) { "Please select a valid site." }
       require(cleanSiteName.isNotEmpty()) { "Site name is required." }
       require(cleanCategory.isNotEmpty()) { "Material or work category is required." }
-      require(boundedBill > 0L) { "Total Bill must be greater than â‚¹0." }
+      require(boundedBill > 0L) { "Total Bill must be greater than ₹0." }
 
       val docRef = db.collection("users").document(uid).collection("entries").document()
       docPath = docRef.path
       val payload =
-        mapOf(
+        mutableMapOf<String, Any>(
           "siteId" to cleanSiteId,
           "siteName" to cleanSiteName,
           "category" to cleanCategory,
@@ -281,7 +282,11 @@ class SiteKhataRepository(
           "entryTimeMillis" to System.currentTimeMillis(),
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
-        )`n      if (receiptImageBase64.isNotBlank()) { payload["receiptImageBase64"] = receiptImageBase64 }`n      docRef.set(payload).await()
+        )
+      if (receiptImageBase64.isNotBlank()) {
+        payload["receiptImageBase64"] = receiptImageBase64
+      }
+      docRef.set(payload).await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -311,7 +316,7 @@ class SiteKhataRepository(
       val boundedPaid = paidAmount.coerceIn(0L, 1_000_000_000L)
 
       require(cleanSiteId.isNotEmpty()) { "Please select a valid site." }
-      require(boundedPaid > 0L) { "Payment amount must be greater than â‚¹0." }
+      require(boundedPaid > 0L) { "Payment amount must be greater than ₹0." }
 
       val docRef = db.collection("users").document(uid).collection("entries").document()
       docPath = docRef.path
@@ -356,4 +361,3 @@ class SiteKhataRepository(
     }
   }
 }
-
