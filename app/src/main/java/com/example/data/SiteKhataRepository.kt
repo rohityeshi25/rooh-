@@ -222,7 +222,8 @@ class SiteKhataRepository(
 
       val docRef = db.collection("users").document(uid).collection("sites").document()
       docPath = docRef.path
-      val payload = mutableMapOf<String, Any>(
+      val payload =
+        mapOf(
           "name" to cleanName,
           "shortCode" to cleanCode,
           "iconType" to cleanIcon,
@@ -269,7 +270,7 @@ class SiteKhataRepository(
       val docRef = db.collection("users").document(uid).collection("entries").document()
       docPath = docRef.path
       val payload =
-        mapOf(
+        mutableMapOf<String, Any>(
           "siteId" to cleanSiteId,
           "siteName" to cleanSiteName,
           "category" to cleanCategory,
@@ -282,7 +283,9 @@ class SiteKhataRepository(
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
-      if (receiptImageBase64.isNotBlank()) { payload["receiptImageBase64"] = receiptImageBase64 }
+      if (receiptImageBase64.isNotBlank()) {
+        payload["receiptImageBase64"] = receiptImageBase64
+      }
       docRef.set(payload).await()
       Result.success(Unit)
     } catch (e: CancellationException) {
