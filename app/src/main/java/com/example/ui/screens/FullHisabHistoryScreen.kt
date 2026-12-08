@@ -2,8 +2,8 @@ package com.example.ui.screens
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,11 +24,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Payments
@@ -41,7 +43,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,8 +64,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -77,9 +76,12 @@ import com.example.data.HisabEntry
 import com.example.data.PassbookEvent
 import com.example.data.formatInr
 import com.example.data.formatPaymentMode
+import com.example.ui.components.EditEntryBottomSheet
+import com.example.ui.components.EntryDetailBottomSheet
 import com.example.ui.components.FilterPillChip
 import com.example.ui.components.SiteChipPill
 import com.example.ui.components.SiteKhataHeaderLogoBox
+import com.example.ui.components.ZoomableReceiptDialog
 import com.example.ui.components.siteKhataTextFieldColors
 import com.example.ui.theme.EmeraldSaveBanner
 import com.example.ui.theme.NavyHeader
@@ -104,6 +106,18 @@ fun FullHisabHistoryScreen(
   onSwitchSiteFilterClick: () -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onSelectTypeFilter: (HistoryTypeFilter) -> Unit,
+  onEditEntry: (
+    existing: HisabEntry,
+    category: String,
+    party: String,
+    detail: String,
+    billAmount: Long,
+    paidAmount: Long,
+    paymentMode: String,
+    newReceiptBase64: String?,
+    removeReceipt: Boolean,
+  ) -> Unit,
+  onDeleteEntry: (String) -> Unit,
   onLoadReceipt: (entryId: String, inlineFallback: String, onResult: (String?) -> Unit) -> Unit,
   onNotifyUser: (message: String, isSuccess: Boolean) -> Unit,
   modifier: Modifier = Modifier,
@@ -111,6 +125,8 @@ fun FullHisabHistoryScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val filteredEvents = uiState.filteredPassbookEvents
+  val entryById = remember(uiState.entries) { uiState.entries.associateBy { it.id } }
+
   val groupedEvents = remember(filteredEvents) {
     val map = LinkedHashMap<String, MutableList<PassbookEvent>>()
     filteredEvents.forEach { ev ->
@@ -122,8 +138,19 @@ fun FullHisabHistoryScreen(
   var showPdfDialog by remember { mutableStateOf(false) }
   var showCustomDatePicker by remember { mutableStateOf(false) }
   var isGeneratingPdf by remember { mutableStateOf(false) }
+  var selectedDetailEntry by remember { mutableStateOf<HisabEntry?>(null) }
+  var entryToEdit by remember { mutableStateOf<HisabEntry?>(null) }
+  var entryToDelete by remember { mutableStateOf<HisabEntry?>(null) }
   var viewingReceiptBase64 by remember { mutableStateOf<String?>(null) }
+  var zoomableBitmap by remember { mutableStateOf<Bitmap?>(null) }
   var isLoadingReceipt by remember { mutableStateOf(false) }
+
+  LaunchedEffect(viewingReceiptBase64) {
+    if (!viewingReceiptBase64.isNullOrBlank()) {
+      zoomableBitmap = decodeBase64ToBitmap(viewingReceiptBase64)
+      viewingReceiptBase64 = null
+    }
+  }
 
   val siteChipLabel =
     uiState.historyActiveSite?.let { "Site: ${it.shortCode}" } ?: "All Sites"
@@ -155,7 +182,6 @@ fun FullHisabHistoryScreen(
   Column(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
   ) {
-    // Deep Navy Corporate Banking Header
     Surface(
       color = NavyHeader,
       modifier = Modifier.fillMaxWidth(),
@@ -351,9 +377,12 @@ fun FullHisabHistoryScreen(
               items = eventsInGroup,
               key = { it.id },
             ) { event ->
+              val rawEntry = entryById[event.sourceEntryId]
               PassbookEventCard(
                 event = event,
                 isLoadingReceipt = isLoadingReceipt,
+                onOpenDetail = { if (rawEntry != null) selectedDetailEntry = rawEntry },
+                onEditClick = { if (rawEntry != null) entryToEdit = rawEntry },
                 onViewReceipt = {
                   isLoadingReceipt = true
                   onLoadReceipt(event.sourceEntryId, event.receiptImageBase64) { base64 ->
@@ -371,6 +400,80 @@ fun FullHisabHistoryScreen(
         item(key = "history_bottom_spacer") { Spacer(Modifier.height(8.dp)) }
       }
     }
+  }
+
+  // Re-open Entry Detail Bottom Sheet
+  val detailEntry = selectedDetailEntry
+  if (detailEntry != null) {
+    EntryDetailBottomSheet(
+      entry = detailEntry,
+      onDismiss = { selectedDetailEntry = null },
+      onEditClick = {
+        selectedDetailEntry = null
+        entryToEdit = detailEntry
+      },
+      onDeleteClick = {
+        selectedDetailEntry = null
+        entryToDelete = detailEntry
+      },
+      onLoadReceipt = onLoadReceipt,
+      onOpenFullScreenPhoto = { bmp -> zoomableBitmap = bmp },
+    )
+  }
+
+  // Edit Entry Bottom Sheet
+  val editingEntry = entryToEdit
+  if (editingEntry != null) {
+    EditEntryBottomSheet(
+      entry = editingEntry,
+      isSubmitting = uiState.isSubmitting,
+      onDismiss = { entryToEdit = null },
+      onSaveEdit = { cat, party, detail, billAmt, paidAmt, mode, newReceipt, removeReceipt ->
+        onEditEntry(editingEntry, cat, party, detail, billAmt, paidAmt, mode, newReceipt, removeReceipt)
+        entryToEdit = null
+      },
+    )
+  }
+
+  // Delete Confirmation Dialog
+  val pendingDelete = entryToDelete
+  if (pendingDelete != null) {
+    AlertDialog(
+      onDismissRequest = { entryToDelete = null },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      title = { Text("Entry Delete Karein?", style = MaterialTheme.typography.headlineMedium) },
+      text = {
+        val amt = if (pendingDelete.entryType == "BILL") pendingDelete.billAmount else pendingDelete.paidAmount
+        Text(
+          text = "${pendingDelete.category} (${pendingDelete.party}) - ${formatInr(amt)} ko hisab se hatayein?",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDeleteEntry(pendingDelete.id)
+            entryToDelete = null
+          }
+        ) {
+          Text("Delete", color = MaterialTheme.colorScheme.error)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { entryToDelete = null }) {
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
+    )
+  }
+
+  // Full-Screen Zoomable Photo Viewer
+  val activeZoomBmp = zoomableBitmap
+  if (activeZoomBmp != null) {
+    ZoomableReceiptDialog(
+      bitmap = activeZoomBmp,
+      onDismiss = { zoomableBitmap = null },
+    )
   }
 
   if (showPdfDialog) {
@@ -524,32 +627,6 @@ fun FullHisabHistoryScreen(
       },
     )
   }
-
-  var receiptBmp by remember { mutableStateOf<Bitmap?>(null) }
-  LaunchedEffect(viewingReceiptBase64) {
-    receiptBmp = decodeBase64ToBitmap(viewingReceiptBase64)
-  }
-  if (receiptBmp != null) {
-    AlertDialog(
-      onDismissRequest = { viewingReceiptBase64 = null },
-      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-      title = { Text("Payment / Bill Screenshot") },
-      text = {
-        Image(
-          bitmap = receiptBmp!!.asImageBitmap(),
-          contentDescription = "Saved Receipt",
-          contentScale = ContentScale.Fit,
-          modifier =
-            Modifier.fillMaxWidth()
-              .height(340.dp)
-              .clip(RoundedCornerShape(12.dp)),
-        )
-      },
-      confirmButton = {
-        TextButton(onClick = { viewingReceiptBase64 = null }) { Text("Band Karein") }
-      },
-    )
-  }
 }
 
 @Composable
@@ -632,18 +709,36 @@ private fun ThreeStatPassbookStrip(
 private fun PassbookEventCard(
   event: PassbookEvent,
   isLoadingReceipt: Boolean,
+  onOpenDetail: () -> Unit,
+  onEditClick: () -> Unit,
   onViewReceipt: () -> Unit,
 ) {
   val ext = MaterialTheme.extendedColors
-  val iconBg = if (event.isPayment) ext.successContainer else ext.warningContainer
-  val iconTint = if (event.isPayment) ext.onSuccessContainer else ext.onWarningContainer
+  val isFullPaidBill = !event.isPayment && event.paidAmount >= event.billAmount
+  val isGreenState = event.isPayment || isFullPaidBill
+
+  val iconBg = if (isGreenState) ext.successContainer else ext.warningContainer
+  val iconTint = if (isGreenState) ext.onSuccessContainer else ext.onWarningContainer
   val iconVector =
-    if (event.isPayment) Icons.Outlined.Payments else Icons.AutoMirrored.Outlined.ReceiptLong
-  val amountColor = if (event.isPayment) ext.success else MaterialTheme.colorScheme.onSurface
-  val amountPrefix = if (event.isPayment) "\u2212 " else "+ "
-  val typeLabel = if (event.isPayment) "Diya \u00B7 ${formatPaymentMode(event.paymentMode)}" else "Bill"
+    if (isGreenState) Icons.Outlined.Payments else Icons.AutoMirrored.Outlined.ReceiptLong
+
+  val amountColor = if (isGreenState) ext.success else MaterialTheme.colorScheme.onSurface
+  val amountText =
+    when {
+      event.isPayment -> "\u2212 ${formatInr(event.paidAmount)}"
+      isFullPaidBill -> formatInr(event.billAmount)
+      else -> "+ ${formatInr(event.billAmount)}"
+    }
+  val typeLabel =
+    when {
+      event.isPayment -> "Diya \u00B7 ${formatPaymentMode(event.paymentMode)}"
+      isFullPaidBill -> "Full Paid \u00B7 ${formatPaymentMode(event.paymentMode)}"
+      event.paidAmount > 0L -> "Part Paid \u00B7 ${formatPaymentMode(event.paymentMode)}"
+      else -> "Bill"
+    }
 
   Surface(
+    onClick = onOpenDetail,
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLowest,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -652,13 +747,13 @@ private fun PassbookEventCard(
     Row(
       modifier = Modifier.padding(12.dp),
       verticalAlignment = Alignment.Top,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Box(
         modifier =
           Modifier.padding(top = 2.dp)
-            .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
             .background(iconBg),
         contentAlignment = Alignment.Center,
       ) {
@@ -666,7 +761,7 @@ private fun PassbookEventCard(
           imageVector = iconVector,
           contentDescription = null,
           tint = iconTint,
-          modifier = Modifier.size(20.dp),
+          modifier = Modifier.size(19.dp),
         )
       }
 
@@ -680,6 +775,8 @@ private fun PassbookEventCard(
           text = "${event.party} \u00B7 ${event.detail}",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
         Text(
@@ -707,7 +804,7 @@ private fun PassbookEventCard(
                 modifier = Modifier.size(14.dp),
               )
               Text(
-                text = "Screenshot Dekhein",
+                text = "Photo Zoom Dekhein",
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.onSuccessContainer,
                 maxLines = 1,
@@ -719,11 +816,29 @@ private fun PassbookEventCard(
       }
 
       Column(horizontalAlignment = Alignment.End) {
-        Text(
-          text = "$amountPrefix${formatInr(event.amount)}",
-          style = SiteKhataMonoStyles.monoMd,
-          color = amountColor,
-        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = amountText,
+            style = SiteKhataMonoStyles.monoMd,
+            color = amountColor,
+          )
+          Icon(
+            imageVector = Icons.Outlined.Edit,
+            contentDescription = "Edit Entry",
+            tint = NavyHeader,
+            modifier =
+              Modifier.size(28.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .clickable(onClick = onEditClick)
+                .padding(5.dp)
+                .testTag("history_edit_${event.id}"),
+          )
+        }
+        Spacer(Modifier.height(2.dp))
         Text(
           text = typeLabel,
           style = MaterialTheme.typography.labelSmall,

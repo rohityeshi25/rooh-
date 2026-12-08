@@ -12,6 +12,7 @@ import com.example.data.Site
 import com.example.data.SiteKhataRepository
 import com.example.data.SiteSummary
 import com.example.data.formatDateGroup
+import com.example.data.formatInr
 import com.example.data.formatTimeLabel
 import com.example.data.shortCategoryName
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -271,96 +272,58 @@ data class SiteKhataUiState(
   val allPassbookEvents: List<PassbookEvent>
     get() {
       val chronological = historyScopedEntries.sortedBy { it.entryTimeMillis }
-      val runningBalanceByKey = mutableMapOf<Pair<String, String>, Long>()
+      val runningNetByKey = mutableMapOf<Pair<String, String>, Long>()
       val events = mutableListOf<PassbookEvent>()
 
       chronological.forEach { entry ->
         val key = entry.siteId to entry.category
-        val prevBaaki = runningBalanceByKey[key] ?: 0L
-        if (entry.entryType == "BILL") {
-          val afterBill = prevBaaki + entry.billAmount
-          runningBalanceByKey[key] = afterBill
-          val billDetail =
-            if (entry.detail.isNotBlank()) "${entry.detail} \u00B7 Naya bill" else "Naya bill"
-          events.add(
-            PassbookEvent(
-              id = "${entry.id}_bill",
-              sourceEntryId = entry.id,
-              dateGroup = formatDateGroup(entry.entryTimeMillis),
-              isPayment = false,
-              material = entry.category,
-              party = entry.party,
-              siteId = entry.siteId,
-              siteName = entry.siteName,
-              detail = billDetail,
-              amount = entry.billAmount,
-              baakiAfter = afterBill,
-              paymentMode = entry.paymentMode,
-              timeLabel = formatTimeLabel(entry.entryTimeMillis),
-              sortMillis = entry.entryTimeMillis,
-              hasReceipt = entry.hasReceipt,
-              receiptImageBase64 = entry.receiptImageBase64,
-            )
-          )
-          if (entry.paidAmount > 0L) {
-            val afterPay = maxOf(0L, afterBill - entry.paidAmount)
-            runningBalanceByKey[key] = afterPay
-            val payMillis = entry.entryTimeMillis + 1L
-            val isFullPay = entry.paidAmount >= entry.billAmount || afterPay == 0L
-            val payLabel = if (isFullPay) "Full payment diya" else "Part payment diya"
-            val payDetail =
-              if (entry.detail.isNotBlank()) "$payLabel (${entry.detail})" else payLabel
-            events.add(
-              PassbookEvent(
-                id = "${entry.id}_pay",
-                sourceEntryId = entry.id,
-                dateGroup = formatDateGroup(payMillis),
-                isPayment = true,
-                material = entry.category,
-                party = entry.party,
-                siteId = entry.siteId,
-                siteName = entry.siteName,
-                detail = payDetail,
-                amount = entry.paidAmount,
-                baakiAfter = afterPay,
-                paymentMode = entry.paymentMode,
-                timeLabel = formatTimeLabel(entry.entryTimeMillis),
-                sortMillis = payMillis,
-                hasReceipt = entry.hasReceipt,
-                receiptImageBase64 = entry.receiptImageBase64,
-              )
-            )
+        val prevNet = runningNetByKey[key] ?: 0L
+        val nextNet = prevNet + entry.billAmount - entry.paidAmount
+        runningNetByKey[key] = nextNet
+        val baakiAfter = maxOf(0L, nextNet)
+        val isPaymentOnly = entry.entryType == "PAYMENT"
+
+        val displayDetail =
+          when {
+            isPaymentOnly ->
+              entry.detail.ifBlank {
+                if (baakiAfter == 0L) "Full payment diya" else "Direct payment / advance"
+              }
+            entry.paidAmount >= entry.billAmount ->
+              if (entry.detail.isNotBlank()) "${entry.detail} \u00B7 Full paid" else "Full paid"
+            entry.paidAmount > 0L ->
+              if (entry.detail.isNotBlank()) {
+                "${entry.detail} \u00B7 Diya ${formatInr(entry.paidAmount)}"
+              } else {
+                "Bill \u00B7 Diya ${formatInr(entry.paidAmount)}"
+              }
+            else ->
+              if (entry.detail.isNotBlank()) "${entry.detail} \u00B7 Naya bill" else "Naya bill"
           }
-        } else {
-          val afterPay = maxOf(0L, prevBaaki - entry.paidAmount)
-          runningBalanceByKey[key] = afterPay
-          val payDetail =
-            when {
-              entry.detail.isNotBlank() && !entry.detail.equals("Baaki payment", true) -> entry.detail
-              afterPay == 0L -> "Full payment diya"
-              else -> "Part payment diya"
-            }
-          events.add(
-            PassbookEvent(
-              id = entry.id,
-              sourceEntryId = entry.id,
-              dateGroup = formatDateGroup(entry.entryTimeMillis),
-              isPayment = true,
-              material = entry.category,
-              party = entry.party,
-              siteId = entry.siteId,
-              siteName = entry.siteName,
-              detail = payDetail,
-              amount = entry.paidAmount,
-              baakiAfter = afterPay,
-              paymentMode = entry.paymentMode,
-              timeLabel = formatTimeLabel(entry.entryTimeMillis),
-              sortMillis = entry.entryTimeMillis,
-              hasReceipt = entry.hasReceipt,
-              receiptImageBase64 = entry.receiptImageBase64,
-            )
+
+        events.add(
+          PassbookEvent(
+            id = entry.id,
+            sourceEntryId = entry.id,
+            dateGroup = formatDateGroup(entry.entryTimeMillis),
+            entryType = entry.entryType,
+            isPayment = isPaymentOnly,
+            material = entry.category,
+            party = entry.party,
+            siteId = entry.siteId,
+            siteName = entry.siteName,
+            detail = displayDetail,
+            billAmount = entry.billAmount,
+            paidAmount = entry.paidAmount,
+            amount = if (isPaymentOnly) entry.paidAmount else entry.billAmount,
+            baakiAfter = baakiAfter,
+            paymentMode = entry.paymentMode,
+            timeLabel = formatTimeLabel(entry.entryTimeMillis),
+            sortMillis = entry.entryTimeMillis,
+            hasReceipt = entry.hasReceipt,
+            receiptImageBase64 = entry.receiptImageBase64,
           )
-        }
+        )
       }
 
       return events.sortedByDescending { it.sortMillis }
@@ -373,8 +336,8 @@ data class SiteKhataUiState(
         val matchesType =
           when (historyTypeFilter) {
             HistoryTypeFilter.ALL -> true
-            HistoryTypeFilter.BILL -> !ev.isPayment
-            HistoryTypeFilter.PAYMENT -> ev.isPayment
+            HistoryTypeFilter.BILL -> ev.entryType == "BILL"
+            HistoryTypeFilter.PAYMENT -> ev.paidAmount > 0L
           }
         val matchesQuery =
           q.isEmpty() ||
@@ -387,7 +350,6 @@ data class SiteKhataUiState(
       }
     }
 }
-
 class SiteKhataViewModel(
   private val repository: SiteKhataRepository,
   private val currentUserId: String,

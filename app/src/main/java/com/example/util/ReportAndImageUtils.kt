@@ -106,7 +106,7 @@ suspend fun decodeBase64ToBitmap(base64: String?): Bitmap? =
       val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
       var sample = 1
-      while ((opts.outWidth / sample) > 1400 || (opts.outHeight / sample) > 1400) {
+      while ((opts.outWidth / sample) > 2048 || (opts.outHeight / sample) > 2048) {
         sample *= 2
       }
       BitmapFactory.decodeByteArray(
@@ -192,71 +192,56 @@ suspend fun generateAndShareHisabPdf(
 
         // Build chronological passbook rows with running baaki
         val sortedEntries = entries.sortedBy { it.entryTimeMillis }
-        val runningBaaki = mutableMapOf<Pair<String, String>, Long>()
+        val runningNet = mutableMapOf<Pair<String, String>, Long>()
         val rows = mutableListOf<PdfRow>()
 
         sortedEntries.forEach { entry ->
           val key = entry.siteId to entry.category
-          val prev = runningBaaki[key] ?: 0L
+          val prev = runningNet[key] ?: 0L
+          val nextNet = prev + entry.billAmount - entry.paidAmount
+          runningNet[key] = nextNet
+          val baakiAfter = maxOf(0L, nextNet)
           val partySite = "${entry.party} (${entry.siteName})"
           val catShort = shortCategoryName(entry.category)
 
           if (entry.entryType == "BILL") {
-            val afterBill = prev + entry.billAmount
-            runningBaaki[key] = afterBill
+            val typeStr =
+              when {
+                entry.paidAmount >= entry.billAmount -> "PAID"
+                entry.paidAmount > 0L -> "PART"
+                else -> "BILL"
+              }
+            val modeStr =
+              if (entry.paidAmount > 0L) shortPaymentModePdf(entry.paymentMode) else "-"
             rows.add(
               PdfRow(
                 sortMillis = entry.entryTimeMillis,
                 partyAndSite = partySite,
-                detail = entry.detail.ifBlank { "Naya Bill" },
+                detail = entry.detail.ifBlank { if (typeStr == "PAID") "Full Paid Bill" else "Naya Bill" },
                 categoryShort = catShort,
-                modeShort = "-",
+                modeShort = modeStr,
                 billAmt = entry.billAmount,
-                paidAmt = 0L,
-                baakiAfter = afterBill,
-                typeLabel = "BILL",
+                paidAmt = entry.paidAmount,
+                baakiAfter = baakiAfter,
+                typeLabel = typeStr,
               )
             )
-            if (entry.paidAmount > 0L) {
-              val afterPay = maxOf(0L, afterBill - entry.paidAmount)
-              runningBaaki[key] = afterPay
-              val isFull = entry.paidAmount >= entry.billAmount || afterPay == 0L
-              val payPrefix = if (isFull) "Full paid" else "Part paid"
-              val payDetail =
-                if (entry.detail.isNotBlank()) "$payPrefix (${entry.detail})" else payPrefix
-              rows.add(
-                PdfRow(
-                  sortMillis = entry.entryTimeMillis + 1L,
-                  partyAndSite = partySite,
-                  detail = payDetail,
-                  categoryShort = catShort,
-                  modeShort = shortPaymentModePdf(entry.paymentMode),
-                  billAmt = 0L,
-                  paidAmt = entry.paidAmount,
-                  baakiAfter = afterPay,
-                  typeLabel = "PAID",
-                )
-              )
-            }
           } else {
-            val afterPay = maxOf(0L, prev - entry.paidAmount)
-            runningBaaki[key] = afterPay
             rows.add(
               PdfRow(
                 sortMillis = entry.entryTimeMillis,
                 partyAndSite = partySite,
-                detail = entry.detail.ifBlank { if (afterPay == 0L) "Full payment" else "Baaki payment" },
+                detail = entry.detail.ifBlank { if (baakiAfter == 0L) "Direct payment" else "Baaki payment" },
                 categoryShort = catShort,
                 modeShort = shortPaymentModePdf(entry.paymentMode),
                 billAmt = 0L,
                 paidAmt = entry.paidAmount,
-                baakiAfter = afterPay,
+                baakiAfter = baakiAfter,
                 typeLabel = "PAID",
               )
             )
           }
         }
-
         val navyPaint = Paint().apply { color = Color.parseColor("#0F2537"); style = Paint.Style.FILL }
         val goldPaint = Paint().apply { color = Color.parseColor("#D4A017"); style = Paint.Style.FILL }
         val emeraldPaint = Paint().apply { color = Color.parseColor("#0D9468"); style = Paint.Style.FILL }

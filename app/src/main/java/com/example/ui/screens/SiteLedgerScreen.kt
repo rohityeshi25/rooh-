@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
@@ -52,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,17 +75,20 @@ import com.example.data.Site
 import com.example.data.formatInr
 import com.example.data.formatPaymentMode
 import com.example.ui.components.EditEntryBottomSheet
+import com.example.ui.components.EntryDetailBottomSheet
 import com.example.ui.components.FilterPillChip
 import com.example.ui.components.HeaderIconButton
 import com.example.ui.components.PayBaakiBottomSheet
 import com.example.ui.components.SiteChipPill
 import com.example.ui.components.SiteKhataHeaderLogoBox
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.ZoomableReceiptDialog
 import com.example.ui.theme.EmeraldSaveBanner
 import com.example.ui.theme.NavyHeader
 import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
+import com.example.util.decodeBase64ToBitmap
 import com.example.viewmodel.CategoryFilter
 import com.example.viewmodel.CategorySort
 import com.example.viewmodel.LedgerTab
@@ -114,20 +120,32 @@ fun SiteLedgerScreen(
     billAmount: Long,
     paidAmount: Long,
     paymentMode: String,
+    newReceiptBase64: String?,
+    removeReceipt: Boolean,
   ) -> Unit,
   onDeleteEntry: (String) -> Unit,
+  onLoadReceipt: (entryId: String, inlineFallback: String, onResult: (String?) -> Unit) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val activeSite = uiState.activeSite
   var payingCategory by remember { mutableStateOf<CategorySummary?>(null) }
   var showFilterSheet by remember { mutableStateOf(false) }
+  var selectedDetailEntry by remember { mutableStateOf<HisabEntry?>(null) }
   var entryToEdit by remember { mutableStateOf<HisabEntry?>(null) }
   var entryToDelete by remember { mutableStateOf<HisabEntry?>(null) }
+  var viewingReceiptBase64 by remember { mutableStateOf<String?>(null) }
+  var zoomableBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+  LaunchedEffect(viewingReceiptBase64) {
+    if (!viewingReceiptBase64.isNullOrBlank()) {
+      zoomableBitmap = decodeBase64ToBitmap(viewingReceiptBase64)
+      viewingReceiptBase64 = null
+    }
+  }
 
   Column(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
   ) {
-    // Deep Navy Corporate Banking Header
     Surface(
       color = NavyHeader,
       modifier = Modifier.fillMaxWidth(),
@@ -187,7 +205,6 @@ fun SiteLedgerScreen(
       }
     }
 
-    // Main Content
     Box(
       modifier = Modifier.weight(1f).fillMaxWidth(),
       contentAlignment = Alignment.TopCenter,
@@ -322,8 +339,16 @@ fun SiteLedgerScreen(
             ) { entry ->
               DailyEntryCard(
                 entry = entry,
+                onOpenDetail = { selectedDetailEntry = entry },
                 onEditClick = { entryToEdit = entry },
                 onDeleteClick = { entryToDelete = entry },
+                onViewReceipt = {
+                  onLoadReceipt(entry.id, entry.receiptImageBase64) { base64 ->
+                    if (!base64.isNullOrBlank()) {
+                      viewingReceiptBase64 = base64
+                    }
+                  }
+                },
               )
             }
           }
@@ -332,6 +357,24 @@ fun SiteLedgerScreen(
         item(key = "ledger_bottom_spacer") { Spacer(Modifier.height(8.dp)) }
       }
     }
+  }
+
+  val detailEntry = selectedDetailEntry
+  if (detailEntry != null) {
+    EntryDetailBottomSheet(
+      entry = detailEntry,
+      onDismiss = { selectedDetailEntry = null },
+      onEditClick = {
+        selectedDetailEntry = null
+        entryToEdit = detailEntry
+      },
+      onDeleteClick = {
+        selectedDetailEntry = null
+        entryToDelete = detailEntry
+      },
+      onLoadReceipt = onLoadReceipt,
+      onOpenFullScreenPhoto = { bmp -> zoomableBitmap = bmp },
+    )
   }
 
   val catForPayment = payingCategory
@@ -353,10 +396,18 @@ fun SiteLedgerScreen(
       entry = editingEntry,
       isSubmitting = uiState.isSubmitting,
       onDismiss = { entryToEdit = null },
-      onSaveEdit = { cat, party, detail, billAmt, paidAmt, mode ->
-        onEditEntry(editingEntry, cat, party, detail, billAmt, paidAmt, mode)
+      onSaveEdit = { cat, party, detail, billAmt, paidAmt, mode, newReceipt, removeReceipt ->
+        onEditEntry(editingEntry, cat, party, detail, billAmt, paidAmt, mode, newReceipt, removeReceipt)
         entryToEdit = null
       },
+    )
+  }
+
+  val activeZoomBmp = zoomableBitmap
+  if (activeZoomBmp != null) {
+    ZoomableReceiptDialog(
+      bitmap = activeZoomBmp,
+      onDismiss = { zoomableBitmap = null },
     )
   }
 
@@ -668,7 +719,7 @@ private fun CategoryLedgerCard(
   onPayBaakiClick: () -> Unit,
   onQuickAddClick: () -> Unit,
 ) {
-  if (category.totalBill == 0L) {
+  if (category.totalBill == 0L && category.totalPaid == 0L) {
     Surface(
       onClick = onQuickAddClick,
       shape = RoundedCornerShape(12.dp),
@@ -813,14 +864,17 @@ private fun CategoryLedgerCard(
 @Composable
 private fun DailyEntryCard(
   entry: HisabEntry,
+  onOpenDetail: () -> Unit,
   onEditClick: () -> Unit,
   onDeleteClick: () -> Unit,
+  onViewReceipt: () -> Unit,
 ) {
   val ext = MaterialTheme.extendedColors
   val isPaymentOnly = entry.entryType == "PAYMENT"
   val baaki = entry.baakiAmount
 
   Surface(
+    onClick = onOpenDetail,
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLowest,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -855,7 +909,7 @@ private fun DailyEntryCard(
         }
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           StatusBadge(
             text =
@@ -870,8 +924,9 @@ private fun DailyEntryCard(
             contentDescription = "Edit Entry",
             tint = NavyHeader,
             modifier =
-              Modifier.size(32.dp)
+              Modifier.size(30.dp)
                 .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .clickable(onClick = onEditClick)
                 .padding(6.dp)
                 .testTag("edit_entry_${entry.id}"),
@@ -881,12 +936,35 @@ private fun DailyEntryCard(
             contentDescription = stringResource(R.string.cd_delete_entry),
             tint = MaterialTheme.colorScheme.error,
             modifier =
-              Modifier.size(32.dp)
+              Modifier.size(30.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onDeleteClick)
                 .padding(6.dp)
                 .testTag("delete_entry_${entry.id}"),
           )
+        }
+      }
+
+      if (entry.hasAnyReceipt) {
+        Surface(
+          onClick = onViewReceipt,
+          shape = RoundedCornerShape(8.dp),
+          color = ext.successContainer,
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(Icons.Outlined.Image, contentDescription = null, tint = ext.onSuccessContainer, modifier = Modifier.size(14.dp))
+            Text(
+              text = "Photo Zoom Dekhein",
+              style = MaterialTheme.typography.labelSmall,
+              color = ext.onSuccessContainer,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
         }
       }
 

@@ -304,7 +304,7 @@ private fun SiteKhataMainShell(
                       receiptImageBase64 = receiptBase64,
                     )
                   },
-                  onEditEntry = { existing, category, party, detail, billAmt, paidAmt, mode ->
+                  onEditEntry = { existing, category, party, detail, billAmt, paidAmt, mode, newReceipt, removeReceipt ->
                     viewModel.updateEntry(
                       existing = existing,
                       category = category,
@@ -313,9 +313,14 @@ private fun SiteKhataMainShell(
                       billAmount = billAmt,
                       paidAmount = paidAmt,
                       paymentMode = mode,
+                      newReceiptBase64 = newReceipt,
+                      removeReceipt = removeReceipt,
                     )
                   },
                   onDeleteEntry = { entryId -> viewModel.deleteEntry(entryId) },
+                  onLoadReceipt = { entryId, inlineFallback, onResult ->
+                    viewModel.loadReceiptForEntry(entryId, inlineFallback, onResult)
+                  },
                 )
               }
 
@@ -325,6 +330,20 @@ private fun SiteKhataMainShell(
                   onSwitchSiteFilterClick = { showHistorySitePicker = true },
                   onSearchQueryChange = { viewModel.setHistorySearchQuery(it) },
                   onSelectTypeFilter = { viewModel.setHistoryTypeFilter(it) },
+                  onEditEntry = { existing, category, party, detail, billAmt, paidAmt, mode, newReceipt, removeReceipt ->
+                    viewModel.updateEntry(
+                      existing = existing,
+                      category = category,
+                      party = party,
+                      detail = detail,
+                      billAmount = billAmt,
+                      paidAmount = paidAmt,
+                      paymentMode = mode,
+                      newReceiptBase64 = newReceipt,
+                      removeReceipt = removeReceipt,
+                    )
+                  },
+                  onDeleteEntry = { entryId -> viewModel.deleteEntry(entryId) },
                   onLoadReceipt = { entryId, inlineFallback, onResult ->
                     viewModel.loadReceiptForEntry(entryId, inlineFallback, onResult)
                   },

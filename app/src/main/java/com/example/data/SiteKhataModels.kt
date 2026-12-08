@@ -161,12 +161,15 @@ data class PassbookEvent(
   val id: String,
   val sourceEntryId: String,
   val dateGroup: String,
+  val entryType: String,
   val isPayment: Boolean,
   val material: String,
   val party: String,
   val siteId: String,
   val siteName: String,
   val detail: String,
+  val billAmount: Long,
+  val paidAmount: Long,
   val amount: Long,
   val baakiAfter: Long,
   val paymentMode: String = "CASH",
@@ -177,6 +180,10 @@ data class PassbookEvent(
 ) {
   val hasAnyReceipt: Boolean
     get() = hasReceipt || receiptImageBase64.isNotBlank()
+}
+
+fun formatFullDateTime(millis: Long): String {
+  return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(millis))
 }
 
 fun formatInr(amount: Long): String {
