@@ -70,6 +70,10 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.components.siteIconVector
 import com.example.ui.components.siteKhataTextFieldColors
 import com.example.ui.theme.SiteKhataMonoStyles
+import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.EmeraldSaveBanner
+import com.example.ui.theme.NavyHeader
+import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.extendedColors
 import com.example.viewmodel.LedgerDataState
 import com.example.viewmodel.SiteKhataUiState
@@ -419,7 +423,7 @@ fun AllSitesHomeScreen(
             shape = RoundedCornerShape(8.dp),
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
+                containerColor = EmeraldSaveBanner,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
               ),
             modifier =

@@ -31,7 +31,7 @@ class SiteKhataRepository(
 
   private fun requireUserId(): String {
     return auth.currentUser?.uid
-      ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+      ?: throw IllegalStateException("Session expired. Please sign in again.")
   }
 
   private fun verifyMatchingUser(expectedUserId: String): String {
@@ -249,6 +249,7 @@ class SiteKhataRepository(
     detail: String,
     billAmount: Long,
     paidAmount: Long,
+    paymentMode: String = "CASH",
     receiptImageBase64: String = "",
   ): Result<Unit> {
     var docPath = "users/$userId/entries"
@@ -259,18 +260,22 @@ class SiteKhataRepository(
       val cleanCategory = category.trim().take(80)
       val cleanParty = party.trim().ifEmpty { "Supplier" }.take(80)
       val cleanDetail = detail.trim().take(200)
+      val cleanMode = normalizePaymentMode(paymentMode)
       val boundedBill = billAmount.coerceIn(0L, 1_000_000_000L)
       val boundedPaid = paidAmount.coerceIn(0L, boundedBill)
+      val hasReceipt = receiptImageBase64.isNotBlank()
 
       require(cleanSiteId.isNotEmpty()) { "Please select a valid site." }
       require(cleanSiteName.isNotEmpty()) { "Site name is required." }
       require(cleanCategory.isNotEmpty()) { "Material or work category is required." }
-      require(boundedBill > 0L) { "Total Bill must be greater than ₹0." }
+      require(boundedBill > 0L) { "Total Bill must be greater than \u20B90." }
 
-      val docRef = db.collection("users").document(uid).collection("entries").document()
-      docPath = docRef.path
+      val userRef = db.collection("users").document(uid)
+      val entryRef = userRef.collection("entries").document()
+      docPath = entryRef.path
+
       val payload =
-        mutableMapOf<String, Any>(
+        mapOf(
           "siteId" to cleanSiteId,
           "siteName" to cleanSiteName,
           "category" to cleanCategory,
@@ -279,14 +284,28 @@ class SiteKhataRepository(
           "entryType" to "BILL",
           "billAmount" to boundedBill,
           "paidAmount" to boundedPaid,
+          "paymentMode" to cleanMode,
+          "hasReceipt" to hasReceipt,
           "entryTimeMillis" to System.currentTimeMillis(),
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
-      if (receiptImageBase64.isNotBlank()) {
-        payload["receiptImageBase64"] = receiptImageBase64
+
+      val batch = db.batch()
+      batch.set(entryRef, payload)
+      if (hasReceipt) {
+        val receiptRef = userRef.collection("receipts").document(entryRef.id)
+        batch.set(
+          receiptRef,
+          mapOf(
+            "entryId" to entryRef.id,
+            "imageBase64" to receiptImageBase64,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
       }
-      docRef.set(payload).await()
+      batch.commit().await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -304,6 +323,8 @@ class SiteKhataRepository(
     party: String,
     detail: String,
     paidAmount: Long,
+    paymentMode: String = "CASH",
+    receiptImageBase64: String = "",
   ): Result<Unit> {
     var docPath = "users/$userId/entries"
     return try {
@@ -313,13 +334,17 @@ class SiteKhataRepository(
       val cleanCategory = category.trim().take(80)
       val cleanParty = party.trim().ifEmpty { "Payment Settled" }.take(80)
       val cleanDetail = detail.trim().ifEmpty { "Baaki payment" }.take(200)
+      val cleanMode = normalizePaymentMode(paymentMode)
       val boundedPaid = paidAmount.coerceIn(0L, 1_000_000_000L)
+      val hasReceipt = receiptImageBase64.isNotBlank()
 
       require(cleanSiteId.isNotEmpty()) { "Please select a valid site." }
-      require(boundedPaid > 0L) { "Payment amount must be greater than ₹0." }
+      require(boundedPaid > 0L) { "Payment amount must be greater than \u20B90." }
 
-      val docRef = db.collection("users").document(uid).collection("entries").document()
-      docPath = docRef.path
+      val userRef = db.collection("users").document(uid)
+      val entryRef = userRef.collection("entries").document()
+      docPath = entryRef.path
+
       val payload =
         mapOf(
           "siteId" to cleanSiteId,
@@ -330,11 +355,28 @@ class SiteKhataRepository(
           "entryType" to "PAYMENT",
           "billAmount" to 0L,
           "paidAmount" to boundedPaid,
+          "paymentMode" to cleanMode,
+          "hasReceipt" to hasReceipt,
           "entryTimeMillis" to System.currentTimeMillis(),
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
-      docRef.set(payload).await()
+
+      val batch = db.batch()
+      batch.set(entryRef, payload)
+      if (hasReceipt) {
+        val receiptRef = userRef.collection("receipts").document(entryRef.id)
+        batch.set(
+          receiptRef,
+          mapOf(
+            "entryId" to entryRef.id,
+            "imageBase64" to receiptImageBase64,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }
+      batch.commit().await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -344,14 +386,139 @@ class SiteKhataRepository(
     }
   }
 
+  suspend fun updateEntry(
+    userId: String,
+    existing: HisabEntry,
+    category: String,
+    party: String,
+    detail: String,
+    billAmount: Long,
+    paidAmount: Long,
+    paymentMode: String,
+    newReceiptBase64: String? = null,
+    removeReceipt: Boolean = false,
+  ): Result<Unit> {
+    var docPath = "users/$userId/entries/${existing.id}"
+    return try {
+      val uid = verifyMatchingUser(userId)
+      require(existing.id.isNotBlank()) { "Entry ID missing." }
+
+      val cleanCategory = category.trim().take(80)
+      val cleanParty = party.trim().ifEmpty { "Supplier" }.take(80)
+      val cleanDetail = detail.trim().take(200)
+      val cleanMode = normalizePaymentMode(paymentMode)
+      require(cleanCategory.isNotEmpty()) { "Category is required." }
+
+      val finalBill: Long
+      val finalPaid: Long
+      if (existing.entryType == "BILL") {
+        finalBill = billAmount.coerceIn(0L, 1_000_000_000L)
+        require(finalBill > 0L) { "Total Bill must be greater than \u20B90." }
+        finalPaid = paidAmount.coerceIn(0L, finalBill)
+      } else {
+        finalBill = 0L
+        finalPaid = paidAmount.coerceIn(0L, 1_000_000_000L)
+        require(finalPaid > 0L) { "Payment amount must be greater than \u20B90." }
+      }
+
+      val finalHasReceipt =
+        when {
+          removeReceipt -> false
+          !newReceiptBase64.isNullOrBlank() -> true
+          else -> existing.hasAnyReceipt
+        }
+
+      val userRef = db.collection("users").document(uid)
+      val entryRef = userRef.collection("entries").document(existing.id)
+      val receiptRef = userRef.collection("receipts").document(existing.id)
+      docPath = entryRef.path
+
+      val updateFields =
+        mutableMapOf<String, Any>(
+          "category" to cleanCategory,
+          "party" to cleanParty,
+          "detail" to cleanDetail,
+          "billAmount" to finalBill,
+          "paidAmount" to finalPaid,
+          "paymentMode" to cleanMode,
+          "hasReceipt" to finalHasReceipt,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      if (removeReceipt && existing.receiptImageBase64.isNotBlank()) {
+        updateFields["receiptImageBase64"] = ""
+      }
+
+      val receiptExists =
+        if (!removeReceipt && !newReceiptBase64.isNullOrBlank()) {
+          receiptRef.get().await().exists()
+        } else {
+          false
+        }
+
+      val batch = db.batch()
+      batch.update(entryRef, updateFields)
+      when {
+        removeReceipt -> batch.delete(receiptRef)
+        !newReceiptBase64.isNullOrBlank() -> {
+          if (receiptExists) {
+            batch.update(
+              receiptRef,
+              mapOf(
+                "imageBase64" to newReceiptBase64,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              ),
+            )
+          } else {
+            batch.set(
+              receiptRef,
+              mapOf(
+                "entryId" to existing.id,
+                "imageBase64" to newReceiptBase64,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+              ),
+            )
+          }
+        }
+      }
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun getReceiptBase64(userId: String, entryId: String): Result<String?> {
+    val docPath = "users/$userId/receipts/$entryId"
+    return try {
+      val uid = verifyMatchingUser(userId)
+      if (entryId.isBlank()) return Result.success(null)
+      val snap = db.collection("users").document(uid).collection("receipts").document(entryId).get().await()
+      Result.success(snap.getString("imageBase64"))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.GET, docPath)
+      Result.failure(e)
+    }
+  }
+
   suspend fun deleteEntry(userId: String, entryId: String): Result<Unit> {
     var docPath = "users/$userId/entries/$entryId"
     return try {
       val uid = verifyMatchingUser(userId)
       require(entryId.isNotBlank()) { "Entry ID must not be blank." }
-      val docRef = db.collection("users").document(uid).collection("entries").document(entryId)
-      docPath = docRef.path
-      docRef.delete().await()
+      val userRef = db.collection("users").document(uid)
+      val entryRef = userRef.collection("entries").document(entryId)
+      val receiptRef = userRef.collection("receipts").document(entryId)
+      docPath = entryRef.path
+      val batch = db.batch()
+      batch.delete(entryRef)
+      batch.delete(receiptRef)
+      batch.commit().await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e

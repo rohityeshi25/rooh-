@@ -1,5 +1,6 @@
-﻿package com.example.ui.screens
+package com.example.ui.screens
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,9 +37,10 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,13 +53,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -66,23 +71,31 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.data.HisabEntry
 import com.example.data.PassbookEvent
 import com.example.data.formatInr
+import com.example.data.formatPaymentMode
 import com.example.ui.components.FilterPillChip
 import com.example.ui.components.SiteChipPill
 import com.example.ui.components.SiteKhataHeaderLogoBox
 import com.example.ui.components.siteKhataTextFieldColors
+import com.example.ui.theme.EmeraldSaveBanner
+import com.example.ui.theme.NavyHeader
+import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
 import com.example.util.decodeBase64ToBitmap
 import com.example.util.generateAndShareHisabPdf
+import com.example.util.utcPickerMillisToLocalDayRange
 import com.example.viewmodel.HistoryTypeFilter
 import com.example.viewmodel.SiteKhataUiState
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,9 +104,12 @@ fun FullHisabHistoryScreen(
   onSwitchSiteFilterClick: () -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onSelectTypeFilter: (HistoryTypeFilter) -> Unit,
+  onLoadReceipt: (entryId: String, inlineFallback: String, onResult: (String?) -> Unit) -> Unit,
+  onNotifyUser: (message: String, isSuccess: Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   val filteredEvents = uiState.filteredPassbookEvents
   val groupedEvents = remember(filteredEvents) {
     val map = LinkedHashMap<String, MutableList<PassbookEvent>>()
@@ -105,81 +121,114 @@ fun FullHisabHistoryScreen(
 
   var showPdfDialog by remember { mutableStateOf(false) }
   var showCustomDatePicker by remember { mutableStateOf(false) }
+  var isGeneratingPdf by remember { mutableStateOf(false) }
   var viewingReceiptBase64 by remember { mutableStateOf<String?>(null) }
+  var isLoadingReceipt by remember { mutableStateOf(false) }
 
   val siteChipLabel =
     uiState.historyActiveSite?.let { "Site: ${it.shortCode}" } ?: "All Sites"
   val siteReportName =
     uiState.historyActiveSite?.name ?: "All Sites (Sabhi Sites)"
 
+  fun triggerPdfExport(periodLabel: String, targetEntries: List<HisabEntry>) {
+    if (isGeneratingPdf) return
+    if (targetEntries.isEmpty()) {
+      onNotifyUser("Is period/site mein koi entry nahi mili.", false)
+      return
+    }
+    scope.launch {
+      isGeneratingPdf = true
+      val res =
+        generateAndShareHisabPdf(
+          context = context,
+          siteTitle = siteReportName,
+          periodLabel = periodLabel,
+          entries = targetEntries,
+        )
+      isGeneratingPdf = false
+      res.onFailure { err ->
+        onNotifyUser(err.message ?: "PDF banane mein dikkat aayi.", false)
+      }
+    }
+  }
+
   Column(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
   ) {
+    // Deep Navy Corporate Banking Header
     Surface(
-      color = MaterialTheme.colorScheme.surface,
+      color = NavyHeader,
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Column {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
         Row(
-          modifier =
-            Modifier.fillMaxWidth()
-              .statusBarsPadding()
-              .padding(horizontal = 16.dp, vertical = 12.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f),
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-          ) {
-            SiteKhataHeaderLogoBox(
-              icon = Icons.Outlined.History,
-              contentDescription = stringResource(R.string.history_title),
+          SiteKhataHeaderLogoBox(
+            icon = Icons.Outlined.History,
+            contentDescription = stringResource(R.string.history_title),
+          )
+          Column {
+            Text(
+              text = stringResource(R.string.history_title),
+              style = MaterialTheme.typography.titleMedium,
+              color = NavyHeaderOn,
+              maxLines = 1,
             )
-            Column {
-              Text(
-                text = stringResource(R.string.history_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-              )
-              Text(
-                text = stringResource(R.string.history_subtitle),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-              )
-            }
+            Text(
+              text = stringResource(R.string.history_subtitle),
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White.copy(alpha = 0.78f),
+              maxLines = 1,
+            )
           }
+        }
 
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Button(
+            onClick = { showPdfDialog = true },
+            enabled = !isGeneratingPdf,
+            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(10.dp),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = EmeraldSaveBanner,
+                contentColor = Color.White,
+              ),
           ) {
-            FilledTonalButton(
-              onClick = { showPdfDialog = true },
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = RoundedCornerShape(10.dp),
-            ) {
+            if (isGeneratingPdf) {
+              CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+            } else {
               Icon(
                 imageVector = Icons.Outlined.PictureAsPdf,
                 contentDescription = "PDF Report",
                 modifier = Modifier.size(16.dp),
               )
-              Spacer(Modifier.width(4.dp))
-              Text("PDF", style = MaterialTheme.typography.labelSmall)
             }
-
-            SiteChipPill(
-              label = siteChipLabel,
-              icon = Icons.Outlined.Apartment,
-              onClick = onSwitchSiteFilterClick,
-              testTag = "history_site_chip",
-            )
+            Spacer(Modifier.width(4.dp))
+            Text("PDF", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
           }
+
+          SiteChipPill(
+            label = siteChipLabel,
+            icon = Icons.Outlined.Apartment,
+            onClick = onSwitchSiteFilterClick,
+            onDarkHeader = true,
+            testTag = "history_site_chip",
+          )
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       }
     }
 
@@ -216,11 +265,7 @@ fun FullHisabHistoryScreen(
             },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            colors =
-              siteKhataTextFieldColors().copy(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-              ),
+            colors = siteKhataTextFieldColors(),
             modifier = Modifier.fillMaxWidth().testTag("history_search_input"),
           )
         }
@@ -308,7 +353,16 @@ fun FullHisabHistoryScreen(
             ) { event ->
               PassbookEventCard(
                 event = event,
-                onViewReceipt = { viewingReceiptBase64 = event.receiptImageBase64 },
+                isLoadingReceipt = isLoadingReceipt,
+                onViewReceipt = {
+                  isLoadingReceipt = true
+                  onLoadReceipt(event.sourceEntryId, event.receiptImageBase64) { base64 ->
+                    isLoadingReceipt = false
+                    if (!base64.isNullOrBlank()) {
+                      viewingReceiptBase64 = base64
+                    }
+                  }
+                },
               )
             }
           }
@@ -321,15 +375,17 @@ fun FullHisabHistoryScreen(
 
   if (showPdfDialog) {
     val fmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH) }
+    val scopedEntries = uiState.historyScopedEntries
     AlertDialog(
       onDismissRequest = { showPdfDialog = false },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
       title = { Text("Client PDF Report Banayein") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
-            text = "Site: $siteReportName",
+            text = "Site: $siteReportName (${scopedEntries.size} entries)",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = NavyHeader,
           )
           OutlinedButton(
             onClick = {
@@ -338,16 +394,15 @@ fun FullHisabHistoryScreen(
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
               }
               val start = cal.timeInMillis
               val end = System.currentTimeMillis()
-              val list = uiState.allPassbookEvents.filter { it.sortMillis in start..end }
+              val list = scopedEntries.filter { it.entryTimeMillis in start..end }
               showPdfDialog = false
-              generateAndShareHisabPdf(
-                context = context,
-                siteTitle = siteReportName,
+              triggerPdfExport(
                 periodLabel = "${fmt.format(Date(start))} - ${fmt.format(Date(end))}",
-                events = list,
+                targetEntries = list,
               )
             },
             modifier = Modifier.fillMaxWidth(),
@@ -362,22 +417,24 @@ fun FullHisabHistoryScreen(
                 set(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
               }
               val endCal = Calendar.getInstance().apply {
                 set(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
                 add(Calendar.MILLISECOND, -1)
               }
               val start = startCal.timeInMillis
               val end = endCal.timeInMillis
-              val list = uiState.allPassbookEvents.filter { it.sortMillis in start..end }
+              val list = scopedEntries.filter { it.entryTimeMillis in start..end }
               showPdfDialog = false
-              generateAndShareHisabPdf(
-                context = context,
-                siteTitle = siteReportName,
+              triggerPdfExport(
                 periodLabel = "${fmt.format(Date(start))} - ${fmt.format(Date(end))}",
-                events = list,
+                targetEntries = list,
               )
             },
             modifier = Modifier.fillMaxWidth(),
@@ -397,17 +454,29 @@ fun FullHisabHistoryScreen(
 
           Button(
             onClick = {
+              val q = uiState.historySearchQuery.trim().lowercase()
+              val target =
+                if (q.isEmpty()) scopedEntries
+                else scopedEntries.filter { e ->
+                  e.party.lowercase().contains(q) ||
+                    e.category.lowercase().contains(q) ||
+                    e.detail.lowercase().contains(q) ||
+                    e.siteName.lowercase().contains(q)
+                }
               showPdfDialog = false
-              generateAndShareHisabPdf(
-                context = context,
-                siteTitle = siteReportName,
-                periodLabel = "Complete History (All Entries)",
-                events = filteredEvents,
+              triggerPdfExport(
+                periodLabel = "Complete Statement (All Bills & Payments)",
+                targetEntries = target,
               )
             },
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = EmeraldSaveBanner,
+                contentColor = Color.White,
+              ),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Text("Poora Hisab PDF (All Filtered)")
+            Text("Poora Hisab PDF (Bills + Payments)")
           }
         }
       },
@@ -423,18 +492,20 @@ fun FullHisabHistoryScreen(
     val fmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH) }
     AlertDialog(
       onDismissRequest = { showCustomDatePicker = false },
+      properties = DialogProperties(usePlatformDefaultWidth = false),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
       confirmButton = {
         TextButton(
           onClick = {
-            val start = rangeState.selectedStartDateMillis ?: 0L
-            val end = (rangeState.selectedEndDateMillis ?: System.currentTimeMillis()) + 86_399_999L
-            val list = uiState.allPassbookEvents.filter { it.sortMillis in start..end }
+            val startUtc = rangeState.selectedStartDateMillis ?: return@TextButton
+            val (startLocal, endLocal) =
+              utcPickerMillisToLocalDayRange(startUtc, rangeState.selectedEndDateMillis)
+            val list = uiState.historyScopedEntries.filter { it.entryTimeMillis in startLocal..endLocal }
             showCustomDatePicker = false
-            generateAndShareHisabPdf(
-              context = context,
-              siteTitle = siteReportName,
-              periodLabel = "${fmt.format(Date(start))} - ${fmt.format(Date(end))}",
-              events = list,
+            triggerPdfExport(
+              periodLabel = "${fmt.format(Date(startLocal))} - ${fmt.format(Date(endLocal))}",
+              targetEntries = list,
             )
           },
           enabled = rangeState.selectedStartDateMillis != null,
@@ -448,20 +519,24 @@ fun FullHisabHistoryScreen(
       text = {
         DateRangePicker(
           state = rangeState,
-          modifier = Modifier.height(420.dp),
+          modifier = Modifier.height(430.dp),
         )
       },
     )
   }
 
-  val receiptBmp = remember(viewingReceiptBase64) { decodeBase64ToBitmap(viewingReceiptBase64) }
+  var receiptBmp by remember { mutableStateOf<Bitmap?>(null) }
+  LaunchedEffect(viewingReceiptBase64) {
+    receiptBmp = decodeBase64ToBitmap(viewingReceiptBase64)
+  }
   if (receiptBmp != null) {
     AlertDialog(
       onDismissRequest = { viewingReceiptBase64 = null },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
       title = { Text("Payment / Bill Screenshot") },
       text = {
         Image(
-          bitmap = receiptBmp.asImageBitmap(),
+          bitmap = receiptBmp!!.asImageBitmap(),
           contentDescription = "Saved Receipt",
           contentScale = ContentScale.Fit,
           modifier =
@@ -544,7 +619,7 @@ private fun ThreeStatPassbookStrip(
         Text(
           text = formatInr(totalBaaki),
           style = SiteKhataMonoStyles.monoMd,
-          color = MaterialTheme.colorScheme.primary,
+          color = NavyHeader,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -556,6 +631,7 @@ private fun ThreeStatPassbookStrip(
 @Composable
 private fun PassbookEventCard(
   event: PassbookEvent,
+  isLoadingReceipt: Boolean,
   onViewReceipt: () -> Unit,
 ) {
   val ext = MaterialTheme.extendedColors
@@ -564,8 +640,8 @@ private fun PassbookEventCard(
   val iconVector =
     if (event.isPayment) Icons.Outlined.Payments else Icons.AutoMirrored.Outlined.ReceiptLong
   val amountColor = if (event.isPayment) ext.success else MaterialTheme.colorScheme.onSurface
-  val amountPrefix = if (event.isPayment) "− " else "+ "
-  val typeLabel = if (event.isPayment) "Diya" else "Bill"
+  val amountPrefix = if (event.isPayment) "\u2212 " else "+ "
+  val typeLabel = if (event.isPayment) "Diya \u00B7 ${formatPaymentMode(event.paymentMode)}" else "Bill"
 
   Surface(
     shape = RoundedCornerShape(16.dp),
@@ -601,22 +677,23 @@ private fun PassbookEventCard(
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-          text = "${event.party} · ${event.detail}",
+          text = "${event.party} \u00B7 ${event.detail}",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(4.dp))
         Text(
-          text = "${event.siteName} · ${event.timeLabel}",
+          text = "${event.siteName} \u00B7 ${event.timeLabel}",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (event.receiptImageBase64.isNotBlank()) {
+        if (event.hasAnyReceipt) {
           Spacer(Modifier.height(6.dp))
           Surface(
             onClick = onViewReceipt,
+            enabled = !isLoadingReceipt,
             shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
+            color = ext.successContainer,
           ) {
             Row(
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -626,11 +703,15 @@ private fun PassbookEventCard(
               Icon(
                 imageVector = Icons.Outlined.Image,
                 contentDescription = null,
+                tint = ext.onSuccessContainer,
                 modifier = Modifier.size(14.dp),
               )
               Text(
                 text = "Screenshot Dekhein",
                 style = MaterialTheme.typography.labelSmall,
+                color = ext.onSuccessContainer,
+                maxLines = 1,
+                softWrap = false,
               )
             }
           }

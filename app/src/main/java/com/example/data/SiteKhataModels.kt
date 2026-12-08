@@ -11,21 +11,40 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
+const val CUSTOM_CATEGORY_OPTION = "अन्य / कस्टम (Other)"
+
 val DEFAULT_CATEGORIES: List<String> = listOf(
+  // Core Materials
   "रेती (Reti)",
   "खड़ी (Khadi)",
-  "ईंट / वीट (Vit)",
-  "मुरुम (Murum)",
   "सीमेंट (Cement)",
-  "लोहा / सलिया (Lokhand)",
+  "लोहा / सरिया (Steel)",
+  "ईंट / वीट (Bricks)",
+  "मुरुम (Murum)",
+  "RMC (Ready-Mix Concrete)",
+  "वॉटरप्रूफिंग / केमिकल (Waterproofing)",
+  // Staff & Contractors
+  "ठेकेदार (Thekedar)",
+  "मिस्त्री / लेबर (Mistri)",
+  "जूनियर इंजीनियर (Jr. Engineer)",
+  "साइट सुपरवाइज़र (Site Supervisor)",
+  "इंजीनियर / आर्किटेक्ट (Engineer)",
+  "वॉचमैन / गार्ड (Watchman)",
+  // Finishing & Trades
   "प्लंबर (Plumber)",
   "इलेक्ट्रीशियन (Electrician)",
-  "इंजीनियर (Engineer)",
-  "मिस्त्री / लेबर (Mistri)",
   "पेंटर (Painter)",
-  "फर्नीचर (Furniture)",
-  "JCB / मशीनरी",
-  "पगार / खर्च",
+  "टाइल्स / मार्बल (Tiles & Marble)",
+  "फैब्रिकेशन / वेल्डिंग (Fabrication)",
+  "सेंटरिंग / शटरिंग (Centering)",
+  "प्लास्टर / POP (Plaster)",
+  "फर्नीचर / कारपेंटर (Carpenter)",
+  // Site Expenses & Machinery
+  "JCB / मशीनरी / क्रेन (Machinery)",
+  "पेट्रोल / डीज़ल (Fuel)",
+  "ट्रांसपोर्ट / भाड़ा (Transport)",
+  "बोरिंग / पानी टैंकर (Water)",
+  "पगार / साइट खर्च (Pagar / Kharch)",
 )
 
 val QUICK_PICK_CATEGORIES: List<Pair<String, String>> = listOf(
@@ -33,6 +52,15 @@ val QUICK_PICK_CATEGORIES: List<Pair<String, String>> = listOf(
   "खड़ी (Khadi)" to "खड़ी (Khadi)",
   "सीमेंट (Cement)" to "सीमेंट (Cement)",
   "मिस्त्री / लेबर (Mistri)" to "मिस्त्री / लेबर",
+  "ठेकेदार (Thekedar)" to "ठेकेदार",
+  "पगार / साइट खर्च (Pagar / Kharch)" to "पगार / खर्च",
+)
+
+val PAYMENT_MODES: List<Pair<String, String>> = listOf(
+  "CASH" to "Cash",
+  "UPI" to "UPI",
+  "BANK" to "Bank",
+  "CHEQUE" to "Cheque",
 )
 
 val SITE_ICON_TYPES: List<Pair<String, String>> = listOf(
@@ -41,6 +69,27 @@ val SITE_ICON_TYPES: List<Pair<String, String>> = listOf(
   "construction" to "Commercial",
   "foundation" to "Foundation",
 )
+
+fun normalizePaymentMode(mode: String?): String {
+  val clean = mode?.trim()?.uppercase(Locale.ENGLISH).orEmpty()
+  return if (clean in setOf("CASH", "UPI", "BANK", "CHEQUE")) clean else "CASH"
+}
+
+fun formatPaymentMode(mode: String?): String =
+  when (normalizePaymentMode(mode)) {
+    "UPI" -> "UPI"
+    "BANK" -> "Bank"
+    "CHEQUE" -> "Cheque"
+    else -> "Cash"
+  }
+
+fun shortPaymentModePdf(mode: String?): String =
+  when (normalizePaymentMode(mode)) {
+    "UPI" -> "UPI"
+    "BANK" -> "BANK"
+    "CHEQUE" -> "CHQ"
+    else -> "CASH"
+  }
 
 @Keep
 @IgnoreExtraProperties
@@ -65,6 +114,8 @@ data class HisabEntry(
   val entryType: String = "BILL",
   val billAmount: Long = 0L,
   val paidAmount: Long = 0L,
+  val paymentMode: String = "CASH",
+  val hasReceipt: Boolean = false,
   val entryTimeMillis: Long = 0L,
   val receiptImageBase64: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
@@ -72,6 +123,9 @@ data class HisabEntry(
 ) {
   val baakiAmount: Long
     get() = maxOf(0L, billAmount - paidAmount)
+
+  val hasAnyReceipt: Boolean
+    get() = hasReceipt || receiptImageBase64.isNotBlank()
 }
 
 data class SiteSummary(
@@ -115,10 +169,15 @@ data class PassbookEvent(
   val detail: String,
   val amount: Long,
   val baakiAfter: Long,
+  val paymentMode: String = "CASH",
   val timeLabel: String,
   val sortMillis: Long,
+  val hasReceipt: Boolean = false,
   val receiptImageBase64: String = "",
-)
+) {
+  val hasAnyReceipt: Boolean
+    get() = hasReceipt || receiptImageBase64.isNotBlank()
+}
 
 fun formatInr(amount: Long): String {
   val negative = amount < 0L
@@ -141,7 +200,7 @@ fun formatInr(amount: Long): String {
       }
       sb.reverse().append(',').append(lastThree).toString()
     }
-  return if (negative) "-₹$formatted" else "₹$formatted"
+  return if (negative) "-\u20B9$formatted" else "\u20B9$formatted"
 }
 
 fun shortCategoryName(fullCategory: String): String {

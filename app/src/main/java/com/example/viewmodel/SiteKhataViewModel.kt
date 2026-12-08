@@ -19,7 +19,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -35,6 +34,12 @@ sealed interface LedgerDataState {
 
   data class Error(val message: String) : LedgerDataState
 }
+
+data class StatusBanner(
+  val message: String,
+  val isSuccess: Boolean = true,
+  val timestampMillis: Long = System.currentTimeMillis(),
+)
 
 enum class LedgerTab {
   MATERIALS,
@@ -71,7 +76,7 @@ data class SiteKhataUiState(
   val homeSearchQuery: String = "",
   val isHomeSearchVisible: Boolean = false,
   val isSubmitting: Boolean = false,
-  val statusMessage: String? = null,
+  val statusBanner: StatusBanner? = null,
 ) {
   val sites: List<Site>
     get() = (dataState as? LedgerDataState.Ready)?.sites.orEmpty()
@@ -111,7 +116,7 @@ data class SiteKhataUiState(
               "Abhi koi entry nahi"
             } else {
               val entryWord = if (siteEntries.size == 1) "entry" else "entries"
-              "$distinctCats · ${siteEntries.size} $entryWord"
+              "$distinctCats \u00B7 ${siteEntries.size} $entryWord"
             }
           SiteSummary(
             site = site,
@@ -146,13 +151,13 @@ data class SiteKhataUiState(
           val detailSummary =
             buildString {
               append(first.siteName)
-              append(" · ")
+              append(" \u00B7 ")
               append(first.category)
               if (latestBillDetail.isNotBlank() && !latestBillDetail.equals("khadi supply", true)) {
                 val cleaned =
                   latestBillDetail.removePrefix("reti ").removePrefix("Reti ").trim()
                 if (cleaned.isNotBlank()) {
-                  append(" · ")
+                  append(" \u00B7 ")
                   append(cleaned)
                 }
               }
@@ -276,7 +281,7 @@ data class SiteKhataUiState(
           val afterBill = prevBaaki + entry.billAmount
           runningBalanceByKey[key] = afterBill
           val billDetail =
-            if (entry.detail.isNotBlank()) "${entry.detail} · Naya bill" else "Naya bill"
+            if (entry.detail.isNotBlank()) "${entry.detail} \u00B7 Naya bill" else "Naya bill"
           events.add(
             PassbookEvent(
               id = "${entry.id}_bill",
@@ -290,21 +295,21 @@ data class SiteKhataUiState(
               detail = billDetail,
               amount = entry.billAmount,
               baakiAfter = afterBill,
+              paymentMode = entry.paymentMode,
               timeLabel = formatTimeLabel(entry.entryTimeMillis),
               sortMillis = entry.entryTimeMillis,
+              hasReceipt = entry.hasReceipt,
               receiptImageBase64 = entry.receiptImageBase64,
             )
           )
           if (entry.paidAmount > 0L) {
             val afterPay = maxOf(0L, afterBill - entry.paidAmount)
             runningBalanceByKey[key] = afterPay
-            val payMillis = entry.entryTimeMillis + 60_000L
+            val payMillis = entry.entryTimeMillis + 1L
+            val isFullPay = entry.paidAmount >= entry.billAmount || afterPay == 0L
+            val payLabel = if (isFullPay) "Full payment diya" else "Part payment diya"
             val payDetail =
-              if (entry.detail.isNotBlank()) {
-                "Part payment diya (${entry.detail})"
-              } else {
-                "Advance cash diya"
-              }
+              if (entry.detail.isNotBlank()) "$payLabel (${entry.detail})" else payLabel
             events.add(
               PassbookEvent(
                 id = "${entry.id}_pay",
@@ -318,8 +323,10 @@ data class SiteKhataUiState(
                 detail = payDetail,
                 amount = entry.paidAmount,
                 baakiAfter = afterPay,
-                timeLabel = formatTimeLabel(payMillis),
+                paymentMode = entry.paymentMode,
+                timeLabel = formatTimeLabel(entry.entryTimeMillis),
                 sortMillis = payMillis,
+                hasReceipt = entry.hasReceipt,
                 receiptImageBase64 = entry.receiptImageBase64,
               )
             )
@@ -327,6 +334,12 @@ data class SiteKhataUiState(
         } else {
           val afterPay = maxOf(0L, prevBaaki - entry.paidAmount)
           runningBalanceByKey[key] = afterPay
+          val payDetail =
+            when {
+              entry.detail.isNotBlank() && !entry.detail.equals("Baaki payment", true) -> entry.detail
+              afterPay == 0L -> "Full payment diya"
+              else -> "Part payment diya"
+            }
           events.add(
             PassbookEvent(
               id = entry.id,
@@ -337,11 +350,13 @@ data class SiteKhataUiState(
               party = entry.party,
               siteId = entry.siteId,
               siteName = entry.siteName,
-              detail = entry.detail.ifBlank { "Baaki payment" },
+              detail = payDetail,
               amount = entry.paidAmount,
               baakiAfter = afterPay,
+              paymentMode = entry.paymentMode,
               timeLabel = formatTimeLabel(entry.entryTimeMillis),
               sortMillis = entry.entryTimeMillis,
+              hasReceipt = entry.hasReceipt,
               receiptImageBase64 = entry.receiptImageBase64,
             )
           )
@@ -366,7 +381,8 @@ data class SiteKhataUiState(
             ev.material.lowercase().contains(q) ||
             ev.party.lowercase().contains(q) ||
             ev.detail.lowercase().contains(q) ||
-            ev.siteName.lowercase().contains(q)
+            ev.siteName.lowercase().contains(q) ||
+            ev.paymentMode.lowercase().contains(q)
         matchesType && matchesQuery
       }
     }
@@ -387,7 +403,9 @@ class SiteKhataViewModel(
   private val _homeSearchQuery = MutableStateFlow("")
   private val _isHomeSearchVisible = MutableStateFlow(false)
   private val _isSubmitting = MutableStateFlow(false)
-  private val _statusMessage = MutableStateFlow<String?>(null)
+  private val _statusBanner = MutableStateFlow<StatusBanner?>(null)
+
+  private val receiptCache = mutableMapOf<String, String>()
 
   private val dataStateFlow: StateFlow<LedgerDataState> =
     combine(
@@ -404,11 +422,11 @@ class SiteKhataViewModel(
         if (firestoreError == null && error is CancellationException) throw error
         val rootError = firestoreError ?: error
         Log.w(TAG, "Error observing SiteKhata ledger", rootError)
-        emit(LedgerDataState.Error(rootError.message ?: "Failed to load SiteKhata ledger"))
+        emit(LedgerDataState.Error(friendlyErrorMessage(rootError, "Failed to load SiteKhata ledger")))
       }
       .stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        started = SharingStarted.Lazily,
         initialValue = LedgerDataState.Loading,
       )
 
@@ -436,9 +454,9 @@ class SiteKhataViewModel(
       _homeSearchQuery,
       _isHomeSearchVisible,
       _isSubmitting,
-      _statusMessage,
-    ) { homeQuery, showHomeSearch, submitting, msg ->
-      UiMisc(homeQuery, showHomeSearch, submitting, msg)
+      _statusBanner,
+    ) { homeQuery, showHomeSearch, submitting, banner ->
+      UiMisc(homeQuery, showHomeSearch, submitting, banner)
     }
 
   val uiState: StateFlow<SiteKhataUiState> =
@@ -464,11 +482,11 @@ class SiteKhataViewModel(
         homeSearchQuery = misc.homeSearchQuery,
         isHomeSearchVisible = misc.isHomeSearchVisible,
         isSubmitting = misc.isSubmitting,
-        statusMessage = misc.statusMessage,
+        statusBanner = misc.statusBanner,
       )
     }.stateIn(
       scope = viewModelScope,
-      started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+      started = SharingStarted.Lazily,
       initialValue = SiteKhataUiState(),
     )
 
@@ -516,8 +534,12 @@ class SiteKhataViewModel(
     if (!next) _homeSearchQuery.value = ""
   }
 
-  fun clearStatusMessage() {
-    _statusMessage.value = null
+  fun showStatusBanner(message: String, isSuccess: Boolean = true) {
+    _statusBanner.value = StatusBanner(message = message, isSuccess = isSuccess)
+  }
+
+  fun clearStatusBanner() {
+    _statusBanner.value = null
   }
 
   fun createSite(
@@ -526,6 +548,7 @@ class SiteKhataViewModel(
     iconType: String,
     onCreated: (String) -> Unit = {},
   ) {
+    if (_isSubmitting.value) return
     viewModelScope.launch {
       _isSubmitting.value = true
       val result = repository.createSite(currentUserId, name, shortCode, iconType)
@@ -533,11 +556,11 @@ class SiteKhataViewModel(
       result.fold(
         onSuccess = { newId ->
           _selectedSiteId.value = newId
-          _statusMessage.value = "Site \"$name\" added!"
+          showStatusBanner("Site \"$name\" added!", isSuccess = true)
           onCreated(newId)
         },
         onFailure = { error ->
-          _statusMessage.value = error.message ?: "Could not create site."
+          showStatusBanner(friendlyErrorMessage(error, "Could not create site."), isSuccess = false)
         },
       )
     }
@@ -550,9 +573,12 @@ class SiteKhataViewModel(
     detail: String,
     billAmount: Long,
     paidAmount: Long,
+    paymentMode: String = "CASH",
     receiptImageBase64: String = "",
     onSuccess: () -> Unit = {},
+    onError: (String) -> Unit = {},
   ) {
+    if (_isSubmitting.value) return
     viewModelScope.launch {
       _isSubmitting.value = true
       val result =
@@ -565,16 +591,19 @@ class SiteKhataViewModel(
           detail = detail,
           billAmount = billAmount,
           paidAmount = paidAmount,
+          paymentMode = paymentMode,
           receiptImageBase64 = receiptImageBase64,
         )
       _isSubmitting.value = false
       result.fold(
         onSuccess = {
-          _statusMessage.value = "Hisab saved! ${site.name} ledger updated."
+          showStatusBanner("Entry Saved! ${site.name} live ledger updated.", isSuccess = true)
           onSuccess()
         },
         onFailure = { error ->
-          _statusMessage.value = error.message ?: "Failed to save hisab entry."
+          val msg = friendlyErrorMessage(error, "Entry save nahi hui. Kripya dobara koshish karein.")
+          showStatusBanner(msg, isSuccess = false)
+          onError(msg)
         },
       )
     }
@@ -586,8 +615,12 @@ class SiteKhataViewModel(
     party: String,
     detail: String,
     paidAmount: Long,
+    paymentMode: String = "CASH",
+    receiptImageBase64: String = "",
     onSuccess: () -> Unit = {},
+    onError: (String) -> Unit = {},
   ) {
+    if (_isSubmitting.value) return
     viewModelScope.launch {
       _isSubmitting.value = true
       val result =
@@ -599,27 +632,129 @@ class SiteKhataViewModel(
           party = party,
           detail = detail,
           paidAmount = paidAmount,
+          paymentMode = paymentMode,
+          receiptImageBase64 = receiptImageBase64,
         )
       _isSubmitting.value = false
       result.fold(
         onSuccess = {
-          _statusMessage.value = "Payment recorded for $category."
+          showStatusBanner("Payment Saved! ${formatInrSafe(paidAmount)} ledger mein jud gaya.", isSuccess = true)
           onSuccess()
         },
         onFailure = { error ->
-          _statusMessage.value = error.message ?: "Failed to record payment."
+          val msg = friendlyErrorMessage(error, "Payment save nahi hua.")
+          showStatusBanner(msg, isSuccess = false)
+          onError(msg)
+        },
+      )
+    }
+  }
+
+  fun updateEntry(
+    existing: HisabEntry,
+    category: String,
+    party: String,
+    detail: String,
+    billAmount: Long,
+    paidAmount: Long,
+    paymentMode: String,
+    newReceiptBase64: String? = null,
+    removeReceipt: Boolean = false,
+    onSuccess: () -> Unit = {},
+    onError: (String) -> Unit = {},
+  ) {
+    if (_isSubmitting.value) return
+    viewModelScope.launch {
+      _isSubmitting.value = true
+      val result =
+        repository.updateEntry(
+          userId = currentUserId,
+          existing = existing,
+          category = category,
+          party = party,
+          detail = detail,
+          billAmount = billAmount,
+          paidAmount = paidAmount,
+          paymentMode = paymentMode,
+          newReceiptBase64 = newReceiptBase64,
+          removeReceipt = removeReceipt,
+        )
+      _isSubmitting.value = false
+      result.fold(
+        onSuccess = {
+          when {
+            removeReceipt -> receiptCache.remove(existing.id)
+            !newReceiptBase64.isNullOrBlank() -> receiptCache[existing.id] = newReceiptBase64
+          }
+          showStatusBanner("Entry Updated! Hisab live update ho gaya.", isSuccess = true)
+          onSuccess()
+        },
+        onFailure = { error ->
+          val msg = friendlyErrorMessage(error, "Entry update nahi hui.")
+          showStatusBanner(msg, isSuccess = false)
+          onError(msg)
         },
       )
     }
   }
 
   fun deleteEntry(entryId: String) {
+    if (_isSubmitting.value) return
     viewModelScope.launch {
+      _isSubmitting.value = true
       val result = repository.deleteEntry(currentUserId, entryId)
+      _isSubmitting.value = false
       result.fold(
-        onSuccess = { _statusMessage.value = "Entry removed." },
-        onFailure = { error -> _statusMessage.value = error.message ?: "Could not delete entry." },
+        onSuccess = {
+          receiptCache.remove(entryId)
+          showStatusBanner("Entry delete ho gayi. Hisab updated.", isSuccess = true)
+        },
+        onFailure = { error ->
+          showStatusBanner(friendlyErrorMessage(error, "Entry delete nahi ho saki."), isSuccess = false)
+        },
       )
+    }
+  }
+
+  fun loadReceiptForEntry(
+    entryId: String,
+    inlineFallback: String,
+    onResult: (String?) -> Unit,
+  ) {
+    if (inlineFallback.isNotBlank()) {
+      onResult(inlineFallback)
+      return
+    }
+    receiptCache[entryId]?.let {
+      onResult(it)
+      return
+    }
+    viewModelScope.launch {
+      val res = repository.getReceiptBase64(currentUserId, entryId)
+      res.fold(
+        onSuccess = { base64 ->
+          if (!base64.isNullOrBlank()) {
+            receiptCache[entryId] = base64
+          }
+          onResult(base64)
+        },
+        onFailure = {
+          showStatusBanner("Receipt load nahi ho saki.", isSuccess = false)
+          onResult(null)
+        },
+      )
+    }
+  }
+
+  private fun formatInrSafe(amount: Long): String = com.example.data.formatInr(amount)
+
+  private fun friendlyErrorMessage(error: Throwable, fallback: String): String {
+    val raw = error.message.orEmpty()
+    return when {
+      raw.contains("PERMISSION_DENIED", ignoreCase = true) ->
+        "Permission denied: Firebase Console mein naye Firestore Rules Publish karein."
+      raw.isNotBlank() -> raw
+      else -> fallback
     }
   }
 
@@ -640,11 +775,10 @@ class SiteKhataViewModel(
     val homeSearchQuery: String,
     val isHomeSearchVisible: Boolean,
     val isSubmitting: Boolean,
-    val statusMessage: String?,
+    val statusBanner: StatusBanner?,
   )
 
   private companion object {
     const val TAG = "SiteKhataVM"
-    const val STOP_TIMEOUT_MILLIS = 5000L
   }
 }

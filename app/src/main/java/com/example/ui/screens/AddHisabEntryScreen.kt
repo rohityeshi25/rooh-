@@ -1,10 +1,10 @@
-﻿package com.example.ui.screens
+package com.example.ui.screens
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +36,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,33 +54,43 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CUSTOM_CATEGORY_OPTION
 import com.example.data.DEFAULT_CATEGORIES
 import com.example.data.QUICK_PICK_CATEGORIES
 import com.example.data.Site
 import com.example.data.formatInr
 import com.example.ui.components.HeaderIconButton
+import com.example.ui.components.PaymentModeSelectorRow
 import com.example.ui.components.SiteChipPill
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.siteKhataTextFieldColors
+import com.example.ui.theme.EmeraldSaveBanner
+import com.example.ui.theme.NavyHeader
+import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
 import com.example.util.compressUriToBase64
 import com.example.util.decodeBase64ToBitmap
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -98,14 +107,27 @@ fun AddHisabEntryScreen(
     detail: String,
     billAmount: Long,
     paidAmount: Long,
+    paymentMode: String,
     receiptImageBase64: String,
+    onFailed: (String) -> Unit,
   ) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
-  var selectedCategory by remember(initialCategory) {
+  val scope = rememberCoroutineScope()
+
+  var selectedDropdownCategory by remember(initialCategory) {
     mutableStateOf(
-      initialCategory?.takeIf { it in DEFAULT_CATEGORIES } ?: DEFAULT_CATEGORIES.first()
+      when {
+        initialCategory == null -> DEFAULT_CATEGORIES.first()
+        initialCategory in DEFAULT_CATEGORIES -> initialCategory
+        else -> CUSTOM_CATEGORY_OPTION
+      }
+    )
+  }
+  var customCategoryText by remember(initialCategory) {
+    mutableStateOf(
+      if (initialCategory != null && initialCategory !in DEFAULT_CATEGORIES) initialCategory else ""
     )
   }
   var dropdownExpanded by remember { mutableStateOf(false) }
@@ -113,24 +135,32 @@ fun AddHisabEntryScreen(
   var detailText by remember { mutableStateOf("") }
   var billText by remember { mutableStateOf("") }
   var paidText by remember { mutableStateOf("") }
+  var paymentMode by remember { mutableStateOf("CASH") }
   var receiptBase64 by remember { mutableStateOf("") }
+  var isCompressingPhoto by remember { mutableStateOf(false) }
   var validationError by remember { mutableStateOf<String?>(null) }
-  var savedSuccessBanner by remember { mutableStateOf(false) }
 
   val photoPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
       if (uri != null) {
-        val compressed = compressUriToBase64(context, uri)
-        if (compressed != null) {
-          receiptBase64 = compressed
-          validationError = null
-        } else {
-          validationError = "Photo bahut badi hai, kripya koi aur screenshot chunein."
+        scope.launch {
+          isCompressingPhoto = true
+          val compressed = compressUriToBase64(context, uri)
+          isCompressingPhoto = false
+          if (compressed != null) {
+            receiptBase64 = compressed
+            validationError = null
+          } else {
+            validationError = "Photo decode nahi ho saki, kripya koi aur screenshot chunein."
+          }
         }
       }
     }
 
-  val previewBitmap = remember(receiptBase64) { decodeBase64ToBitmap(receiptBase64) }
+  var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+  LaunchedEffect(receiptBase64) {
+    previewBitmap = decodeBase64ToBitmap(receiptBase64)
+  }
 
   val billAmount = billText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
   val rawPaidAmount = paidText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
@@ -141,54 +171,54 @@ fun AddHisabEntryScreen(
   Column(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).imePadding(),
   ) {
+    // Deep Navy Banking Header
     Surface(
-      color = MaterialTheme.colorScheme.surface,
+      color = NavyHeader,
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Column {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
         Row(
-          modifier =
-            Modifier.fillMaxWidth()
-              .statusBarsPadding()
-              .padding(horizontal = 16.dp, vertical = 12.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f),
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-          ) {
-            HeaderIconButton(
-              icon = Icons.AutoMirrored.Outlined.ArrowBack,
-              contentDescription = stringResource(R.string.cd_back),
-              onClick = onBackClick,
-              testTag = "add_entry_back_button",
-            )
-            Column {
-              Text(
-                text = stringResource(R.string.add_entry_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-              )
-              Text(
-                text = stringResource(R.string.add_entry_subtitle),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-              )
-            }
-          }
-
-          SiteChipPill(
-            label = activeSite?.shortCode ?: "Site",
-            icon = Icons.Outlined.Apartment,
-            onClick = onSwitchSiteClick,
-            testTag = "add_entry_site_chip",
+          HeaderIconButton(
+            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+            contentDescription = stringResource(R.string.cd_back),
+            onClick = onBackClick,
+            onDarkHeader = true,
+            testTag = "add_entry_back_button",
           )
+          Column {
+            Text(
+              text = stringResource(R.string.add_entry_title),
+              style = MaterialTheme.typography.titleMedium,
+              color = NavyHeaderOn,
+              maxLines = 1,
+            )
+            Text(
+              text = stringResource(R.string.add_entry_subtitle),
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White.copy(alpha = 0.78f),
+              maxLines = 1,
+            )
+          }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        SiteChipPill(
+          label = activeSite?.shortCode ?: "Site",
+          icon = Icons.Outlined.Apartment,
+          onClick = onSwitchSiteClick,
+          onDarkHeader = true,
+          testTag = "add_entry_site_chip",
+        )
       }
     }
 
@@ -204,80 +234,108 @@ fun AddHisabEntryScreen(
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text(
-            text = stringResource(R.string.add_entry_step_category),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        // Step 1: Category / Role
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLowest,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            QUICK_PICK_CATEGORIES.forEach { (fullValue, shortLabel) ->
-              val selected = selectedCategory == fullValue
-              Surface(
-                onClick = {
-                  selectedCategory = fullValue
-                  savedSuccessBanner = false
-                },
-                shape = CircleShape,
-                color =
-                  if (selected) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.surfaceContainerLowest,
-                border =
-                  if (selected) null
-                  else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.testTag("quick_cat_$shortLabel"),
-              ) {
-                Text(
-                  text = shortLabel,
-                  style = MaterialTheme.typography.labelSmall,
+            Text(
+              text = stringResource(R.string.add_entry_step_category),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              QUICK_PICK_CATEGORIES.forEach { (fullValue, shortLabel) ->
+                val selected = selectedDropdownCategory == fullValue
+                Surface(
+                  onClick = {
+                    selectedDropdownCategory = fullValue
+                    validationError = null
+                  },
+                  shape = CircleShape,
                   color =
-                    if (selected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                    if (selected) NavyHeader
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                  border =
+                    if (selected) null
+                    else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  modifier = Modifier.testTag("quick_cat_$shortLabel"),
+                ) {
+                  Text(
+                    text = shortLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                  )
+                }
               }
             }
-          }
 
-          ExposedDropdownMenuBox(
-            expanded = dropdownExpanded,
-            onExpandedChange = { dropdownExpanded = it },
-          ) {
-            OutlinedTextField(
-              value = selectedCategory,
-              onValueChange = {},
-              readOnly = true,
-              trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
-              shape = RoundedCornerShape(12.dp),
-              colors = siteKhataTextFieldColors(),
-              modifier =
-                Modifier.fillMaxWidth()
-                  .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                  .testTag("category_dropdown"),
-            )
-            ExposedDropdownMenu(
+            ExposedDropdownMenuBox(
               expanded = dropdownExpanded,
-              onDismissRequest = { dropdownExpanded = false },
-              containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+              onExpandedChange = { dropdownExpanded = it },
             ) {
-              DEFAULT_CATEGORIES.forEach { cat ->
-                DropdownMenuItem(
-                  text = { Text(cat, style = MaterialTheme.typography.bodyMedium) },
-                  onClick = {
-                    selectedCategory = cat
-                    dropdownExpanded = false
-                    savedSuccessBanner = false
-                  },
-                )
+              OutlinedTextField(
+                value = selectedDropdownCategory,
+                onValueChange = {},
+                readOnly = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                shape = RoundedCornerShape(12.dp),
+                colors = siteKhataTextFieldColors(),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    .testTag("category_dropdown"),
+              )
+              ExposedDropdownMenu(
+                expanded = dropdownExpanded,
+                onDismissRequest = { dropdownExpanded = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+              ) {
+                (DEFAULT_CATEGORIES + CUSTOM_CATEGORY_OPTION).forEach { cat ->
+                  DropdownMenuItem(
+                    text = { Text(cat, style = MaterialTheme.typography.bodyMedium) },
+                    onClick = {
+                      selectedDropdownCategory = cat
+                      dropdownExpanded = false
+                      validationError = null
+                    },
+                  )
+                }
               }
+            }
+
+            if (selectedDropdownCategory == CUSTOM_CATEGORY_OPTION) {
+              OutlinedTextField(
+                value = customCategoryText,
+                onValueChange = {
+                  customCategoryText = it.take(80)
+                  validationError = null
+                },
+                label = { Text("Naya Kaam / Material Naam Likhein") },
+                placeholder = { Text("e.g. Borewell, Security, Solar, Lift") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = siteKhataTextFieldColors(),
+                modifier = Modifier.fillMaxWidth().testTag("custom_category_input"),
+              )
             }
           }
         }
 
+        // Step 2: Party & Detail
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -298,7 +356,6 @@ fun AddHisabEntryScreen(
               onValueChange = {
                 partyText = it.take(80)
                 validationError = null
-                savedSuccessBanner = false
               },
               placeholder = { Text(stringResource(R.string.add_entry_party_hint)) },
               singleLine = true,
@@ -315,10 +372,7 @@ fun AddHisabEntryScreen(
               )
               OutlinedTextField(
                 value = detailText,
-                onValueChange = {
-                  detailText = it.take(200)
-                  savedSuccessBanner = false
-                },
+                onValueChange = { detailText = it.take(200) },
                 placeholder = { Text(stringResource(R.string.add_entry_detail_hint)) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
@@ -329,6 +383,7 @@ fun AddHisabEntryScreen(
           }
         }
 
+        // Step 3: Amounts & Payment Mode
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -363,7 +418,6 @@ fun AddHisabEntryScreen(
                   onValueChange = { raw ->
                     billText = raw.filter { it.isDigit() }.take(9)
                     validationError = null
-                    savedSuccessBanner = false
                   },
                   placeholder = { Text("10000", style = SiteKhataMonoStyles.monoMd) },
                   textStyle = SiteKhataMonoStyles.monoMd,
@@ -389,7 +443,6 @@ fun AddHisabEntryScreen(
                   onValueChange = { raw ->
                     paidText = raw.filter { it.isDigit() }.take(9)
                     validationError = null
-                    savedSuccessBanner = false
                   },
                   placeholder = { Text("0", style = SiteKhataMonoStyles.monoMd) },
                   textStyle = SiteKhataMonoStyles.monoMd,
@@ -414,6 +467,8 @@ fun AddHisabEntryScreen(
                   text = stringResource(R.string.chip_zero_paid),
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  softWrap = false,
                   modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
               }
@@ -428,10 +483,17 @@ fun AddHisabEntryScreen(
                   text = stringResource(R.string.chip_full_paid),
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  softWrap = false,
                   modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
               }
             }
+
+            PaymentModeSelectorRow(
+              selectedMode = paymentMode,
+              onSelectMode = { paymentMode = it },
+            )
 
             Surface(
               shape = RoundedCornerShape(12.dp),
@@ -456,7 +518,7 @@ fun AddHisabEntryScreen(
                     style = SiteKhataMonoStyles.headlineLg,
                     color =
                       if (isFullyPaid) MaterialTheme.extendedColors.success
-                      else MaterialTheme.colorScheme.primary,
+                      else NavyHeader,
                   )
                 }
                 StatusBadge(
@@ -470,6 +532,7 @@ fun AddHisabEntryScreen(
           }
         }
 
+        // Step 4: Optional Receipt / Screenshot
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -485,30 +548,35 @@ fun AddHisabEntryScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Column {
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(
                   text = "Payment Screenshot / Bill Photo",
                   style = MaterialTheme.typography.labelLarge,
                   color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                  text = "Optional · Bina photo ke bhi entry save hogi",
+                  text = "Optional \u00B7 Auto-compress \u00B7 Bina photo ke bhi save hogi",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
               if (previewBitmap != null) {
-                TextButton(onClick = { receiptBase64 = "" }) {
+                TextButton(
+                  onClick = { receiptBase64 = "" },
+                  contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
                   Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(Modifier.width(4.dp))
-                  Text("Hatayein")
+                  Text("Hatayein", maxLines = 1, softWrap = false)
                 }
               }
             }
 
             if (previewBitmap != null) {
               Image(
-                bitmap = previewBitmap.asImageBitmap(),
+                bitmap = previewBitmap!!.asImageBitmap(),
                 contentDescription = "Payment Screenshot",
                 contentScale = ContentScale.Crop,
                 modifier =
@@ -524,6 +592,7 @@ fun AddHisabEntryScreen(
                   PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
               },
+              enabled = !isCompressingPhoto && !isSubmitting,
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.fillMaxWidth(),
             ) {
@@ -535,8 +604,13 @@ fun AddHisabEntryScreen(
               Spacer(Modifier.width(8.dp))
               Text(
                 text =
-                  if (previewBitmap == null) "Gallery se Screenshot / Photo Chunein"
-                  else "Photo Badlein (Change Photo)",
+                  when {
+                    isCompressingPhoto -> "Photo compress ho rahi hai..."
+                    previewBitmap == null -> "Gallery se Screenshot / Photo Chunein"
+                    else -> "Photo Badlein (Change Photo)"
+                  },
+                maxLines = 1,
+                softWrap = false,
               )
             }
           }
@@ -557,38 +631,13 @@ fun AddHisabEntryScreen(
           }
         }
 
-        AnimatedVisibility(visible = savedSuccessBanner) {
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.extendedColors.successContainer,
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Row(
-              modifier = Modifier.padding(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.CheckCircle,
-                contentDescription = null,
-                tint = MaterialTheme.extendedColors.onSuccessContainer,
-                modifier = Modifier.size(20.dp),
-              )
-              Text(
-                text = "Hisab saved! ${activeSite?.name ?: "Site"} ledger updated.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.extendedColors.onSuccessContainer,
-              )
-            }
-          }
-        }
-
         Spacer(Modifier.height(12.dp))
       }
     }
 
+    // Bottom Verified Save CTA
     Surface(
-      color = MaterialTheme.colorScheme.surface,
+      color = MaterialTheme.colorScheme.surfaceContainerLowest,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column {
@@ -602,43 +651,54 @@ fun AddHisabEntryScreen(
         ) {
           Button(
             onClick = {
+              val finalCategory =
+                if (selectedDropdownCategory == CUSTOM_CATEGORY_OPTION) {
+                  customCategoryText.trim()
+                } else {
+                  selectedDropdownCategory
+                }
               when {
                 activeSite == null -> validationError = "Please create or choose a site first."
-                billAmount <= 0L -> validationError = "Total Bill ₹0 se zyada hona chahiye."
+                finalCategory.isEmpty() -> validationError = "Kripya kaam ya material ka naam likhein."
+                billAmount <= 0L -> validationError = "Total Bill \u20B90 se zyada hona chahiye."
                 else -> {
                   validationError = null
-                  savedSuccessBanner = true
                   onSaveEntry(
                     activeSite,
-                    selectedCategory,
+                    finalCategory,
                     partyText.trim().ifEmpty { "Supplier" },
                     detailText.trim(),
                     billAmount,
                     effectivePaidAmount,
+                    paymentMode,
                     receiptBase64,
-                  )
+                  ) { err ->
+                    validationError = err
+                  }
                 }
               }
             },
-            enabled = !isSubmitting,
-            shape = RoundedCornerShape(8.dp),
+            enabled = !isSubmitting && !isCompressingPhoto,
+            shape = RoundedCornerShape(10.dp),
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = EmeraldSaveBanner,
+                contentColor = Color.White,
               ),
             modifier =
               Modifier.fillMaxWidth()
                 .widthIn(max = 600.dp)
-                .heightIn(min = 48.dp)
+                .heightIn(min = 50.dp)
                 .testTag("save_hisab_button"),
           ) {
             if (isSubmitting) {
               CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = Color.White,
                 strokeWidth = 2.dp,
               )
+              Spacer(Modifier.width(10.dp))
+              Text("Saving to Ledger...", style = MaterialTheme.typography.labelLarge)
             } else {
               Icon(
                 imageVector = Icons.Outlined.Check,

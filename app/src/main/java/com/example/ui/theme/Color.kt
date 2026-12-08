@@ -4,77 +4,83 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Light Palette — Exact SiteKhata Stitch Design Tokens
-val LightPrimary = Color(0xFF973311)
-val LightOnPrimary = Color(0xFFFFFFFF)
-val LightPrimaryContainer = Color(0xFFB84A27)
-val LightOnPrimaryContainer = Color(0xFFFFECE7)
-val LightSecondary = Color(0xFF884F3E)
-val LightOnSecondary = Color(0xFFFFFFFF)
-val LightSecondaryContainer = Color(0xFFFFB59F)
-val LightOnSecondaryContainer = Color(0xFF7A4434)
-val LightTertiary = Color(0xFF005C7A)
-val LightOnTertiary = Color(0xFFFFFFFF)
-val LightTertiaryContainer = Color(0xFF00769B)
-val LightOnTertiaryContainer = Color(0xFFE1F3FF)
-val LightError = Color(0xFFBA1A1A)
-val LightOnError = Color(0xFFFFFFFF)
-val LightErrorContainer = Color(0xFFFFDAD6)
-val LightOnErrorContainer = Color(0xFF93000A)
-val LightBackground = Color(0xFFFFF8F6)
-val LightOnBackground = Color(0xFF241916)
-val LightSurface = Color(0xFFFFF8F6)
-val LightSurfaceDim = Color(0xFFEBD5D0)
-val LightSurfaceBright = Color(0xFFFFF8F6)
-val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
-val LightSurfaceContainerLow = Color(0xFFFFF1ED)
-val LightSurfaceContainer = Color(0xFFFFE9E4)
-val LightSurfaceContainerHigh = Color(0xFFF9E4DE)
-val LightSurfaceContainerHighest = Color(0xFFF4DED8)
-val LightOnSurface = Color(0xFF241916)
-val LightSurfaceVariant = Color(0xFFFCDCD3)
-val LightOnSurfaceVariant = Color(0xFF57423C)
-val LightOutline = Color(0xFF8B716A)
-val LightOutlineVariant = Color(0xFFDEC0B8)
-val LightInverseSurface = Color(0xFF3A2D2A)
-val LightInverseOnSurface = Color(0xFFFFEDE8)
-val LightInversePrimary = Color(0xFFFFB59F)
+// Corporate Banking Header & Instant Save Accents
+val NavyHeader = Color(0xFF0F2537)
+val NavyHeaderSurface = Color(0xFF1A364F)
+val NavyHeaderOn = Color(0xFFFFFFFF)
+val EmeraldSaveBanner = Color(0xFF0D9468)
 
-// Dark Palette — Exact SiteKhata Stitch Design Tokens
-val DarkPrimary = Color(0xFFFFB59F)
-val DarkOnPrimary = Color(0xFF5E1600)
-val DarkPrimaryContainer = Color(0xFFB84A27)
-val DarkOnPrimaryContainer = Color(0xFFFFECE7)
-val DarkSecondary = Color(0xFFFFB59F)
-val DarkOnSecondary = Color(0xFF512315)
-val DarkSecondaryContainer = Color(0xFF6F3B2B)
-val DarkOnSecondaryContainer = Color(0xFFEFA792)
-val DarkTertiary = Color(0xFF7DD1FA)
-val DarkOnTertiary = Color(0xFF003547)
-val DarkTertiaryContainer = Color(0xFF00769B)
-val DarkOnTertiaryContainer = Color(0xFFE1F3FF)
-val DarkError = Color(0xFFFFB4AB)
-val DarkOnError = Color(0xFF690005)
-val DarkErrorContainer = Color(0xFF93000A)
-val DarkOnErrorContainer = Color(0xFFFFDAD6)
-val DarkBackground = Color(0xFF1B110E)
-val DarkOnBackground = Color(0xFFF4DED8)
-val DarkSurface = Color(0xFF1B110E)
-val DarkSurfaceDim = Color(0xFF1B110E)
-val DarkSurfaceBright = Color(0xFF443632)
-val DarkSurfaceContainerLowest = Color(0xFF160C09)
-val DarkSurfaceContainerLow = Color(0xFF241916)
-val DarkSurfaceContainer = Color(0xFF281D1A)
-val DarkSurfaceContainerHigh = Color(0xFF332724)
-val DarkSurfaceContainerHighest = Color(0xFF3F322E)
-val DarkOnSurface = Color(0xFFF4DED8)
-val DarkSurfaceVariant = Color(0xFF57423C)
-val DarkOnSurfaceVariant = Color(0xFFDEC0B8)
-val DarkOutline = Color(0xFFA68B83)
-val DarkOutlineVariant = Color(0xFF57423C)
-val DarkInverseSurface = Color(0xFFF4DED8)
-val DarkInverseOnSurface = Color(0xFF3A2D2A)
-val DarkInversePrimary = Color(0xFFA53C1A)
+// Light Palette — Corporate Banking & Ledger Theme
+val LightPrimary = Color(0xFF0F2537)
+val LightOnPrimary = Color(0xFFFFFFFF)
+val LightPrimaryContainer = Color(0xFF1E3A5F)
+val LightOnPrimaryContainer = Color(0xFFE2EEF8)
+val LightSecondary = Color(0xFF0D9468)
+val LightOnSecondary = Color(0xFFFFFFFF)
+val LightSecondaryContainer = Color(0xFFD1FAE5)
+val LightOnSecondaryContainer = Color(0xFF065F46)
+val LightTertiary = Color(0xFF1D4ED8)
+val LightOnTertiary = Color(0xFFFFFFFF)
+val LightTertiaryContainer = Color(0xFFDBEAFE)
+val LightOnTertiaryContainer = Color(0xFF1E3A8A)
+val LightError = Color(0xFFDC2626)
+val LightOnError = Color(0xFFFFFFFF)
+val LightErrorContainer = Color(0xFFFEE2E2)
+val LightOnErrorContainer = Color(0xFF991B1B)
+val LightBackground = Color(0xFFF4F7FA)
+val LightOnBackground = Color(0xFF0F172A)
+val LightSurface = Color(0xFFF4F7FA)
+val LightSurfaceDim = Color(0xFFE2E8F0)
+val LightSurfaceBright = Color(0xFFFFFFFF)
+val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val LightSurfaceContainerLow = Color(0xFFEEF3F8)
+val LightSurfaceContainer = Color(0xFFE2EAF2)
+val LightSurfaceContainerHigh = Color(0xFFD7E2EC)
+val LightSurfaceContainerHighest = Color(0xFFCBD5E1)
+val LightOnSurface = Color(0xFF0F172A)
+val LightSurfaceVariant = Color(0xFFE2E8F0)
+val LightOnSurfaceVariant = Color(0xFF475569)
+val LightOutline = Color(0xFF94A3B8)
+val LightOutlineVariant = Color(0xFFCBD5E1)
+val LightInverseSurface = Color(0xFF0F2537)
+val LightInverseOnSurface = Color(0xFFF8FAFC)
+val LightInversePrimary = Color(0xFF93C5FD)
+
+// Dark Palette — Deep Slate & Emerald Finance Theme
+val DarkPrimary = Color(0xFF60A5FA)
+val DarkOnPrimary = Color(0xFF0B192C)
+val DarkPrimaryContainer = Color(0xFF1E3A5F)
+val DarkOnPrimaryContainer = Color(0xFFE2EEF8)
+val DarkSecondary = Color(0xFF34D399)
+val DarkOnSecondary = Color(0xFF022C22)
+val DarkSecondaryContainer = Color(0xFF065F46)
+val DarkOnSecondaryContainer = Color(0xFFD1FAE5)
+val DarkTertiary = Color(0xFF93C5FD)
+val DarkOnTertiary = Color(0xFF1E3A8A)
+val DarkTertiaryContainer = Color(0xFF1E40AF)
+val DarkOnTertiaryContainer = Color(0xFFDBEAFE)
+val DarkError = Color(0xFFFCA5A5)
+val DarkOnError = Color(0xFF7F1D1D)
+val DarkErrorContainer = Color(0xFF991B1B)
+val DarkOnErrorContainer = Color(0xFFFEE2E2)
+val DarkBackground = Color(0xFF0B1220)
+val DarkOnBackground = Color(0xFFF1F5F9)
+val DarkSurface = Color(0xFF0B1220)
+val DarkSurfaceDim = Color(0xFF0B1220)
+val DarkSurfaceBright = Color(0xFF1E293B)
+val DarkSurfaceContainerLowest = Color(0xFF111B2E)
+val DarkSurfaceContainerLow = Color(0xFF162238)
+val DarkSurfaceContainer = Color(0xFF1E2D47)
+val DarkSurfaceContainerHigh = Color(0xFF263856)
+val DarkSurfaceContainerHighest = Color(0xFF334155)
+val DarkOnSurface = Color(0xFFF1F5F9)
+val DarkSurfaceVariant = Color(0xFF334155)
+val DarkOnSurfaceVariant = Color(0xFF94A3B8)
+val DarkOutline = Color(0xFF64748B)
+val DarkOutlineVariant = Color(0xFF334155)
+val DarkInverseSurface = Color(0xFFF1F5F9)
+val DarkInverseOnSurface = Color(0xFF0F172A)
+val DarkInversePrimary = Color(0xFF1E3A5F)
 
 @Immutable
 data class SiteKhataExtendedColors(
@@ -90,26 +96,26 @@ data class SiteKhataExtendedColors(
 
 val LightExtendedColors =
   SiteKhataExtendedColors(
-    warning = Color(0xFFB45309),
+    warning = Color(0xFFC2410C),
     onWarning = Color(0xFFFFFFFF),
-    warningContainer = Color(0xFFFEF3C7),
-    onWarningContainer = Color(0xFF78350F),
-    success = Color(0xFF15803D),
+    warningContainer = Color(0xFFFFEDD5),
+    onWarningContainer = Color(0xFF9A3412),
+    success = Color(0xFF0D9468),
     onSuccess = Color(0xFFFFFFFF),
-    successContainer = Color(0xFFDCFCE7),
-    onSuccessContainer = Color(0xFF14532D),
+    successContainer = Color(0xFFD1FAE5),
+    onSuccessContainer = Color(0xFF065F46),
   )
 
 val DarkExtendedColors =
   SiteKhataExtendedColors(
-    warning = Color(0xFFFBBF24),
-    onWarning = Color(0xFF451A03),
-    warningContainer = Color(0xFF78350F),
-    onWarningContainer = Color(0xFFFEF3C7),
-    success = Color(0xFF4ADE80),
-    onSuccess = Color(0xFF052E16),
-    successContainer = Color(0xFF14532D),
-    onSuccessContainer = Color(0xFFDCFCE7),
+    warning = Color(0xFFFB923C),
+    onWarning = Color(0xFF431407),
+    warningContainer = Color(0xFF7C2D12),
+    onWarningContainer = Color(0xFFFFEDD5),
+    success = Color(0xFF34D399),
+    onSuccess = Color(0xFF022C22),
+    successContainer = Color(0xFF065F46),
+    onSuccessContainer = Color(0xFFD1FAE5),
   )
 
 val LocalSiteKhataColors = staticCompositionLocalOf { LightExtendedColors }

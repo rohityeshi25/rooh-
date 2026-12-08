@@ -4,20 +4,32 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,8 +41,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -42,7 +53,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -68,12 +81,15 @@ import com.example.ui.screens.AddHisabEntryScreen
 import com.example.ui.screens.AllSitesHomeScreen
 import com.example.ui.screens.FullHisabHistoryScreen
 import com.example.ui.screens.SiteLedgerScreen
+import com.example.ui.theme.EmeraldSaveBanner
+import com.example.ui.theme.NavyHeader
 import com.example.ui.theme.SiteKhataTheme
 import com.example.viewmodel.SiteKhataViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 
 const val ROUTE_ALL_SITES = "all_sites_home"
 const val ROUTE_SITE_LEDGER = "site_ledger"
@@ -183,21 +199,20 @@ private fun SiteKhataMainShell(
   val currentRoute = backStackEntry?.destination?.route ?: ROUTE_ALL_SITES
   val isTopLevelRoute = currentRoute != ROUTE_ADD_ENTRY
 
-  val snackbarHostState = remember { SnackbarHostState() }
   var showCreateSiteSheet by remember { mutableStateOf(false) }
   var showLedgerSitePicker by remember { mutableStateOf(false) }
   var showHistorySitePicker by remember { mutableStateOf(false) }
   var addEntryInitialCategory by remember { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(uiState.statusMessage) {
-    val msg = uiState.statusMessage
-    if (msg != null) {
-      snackbarHostState.showSnackbar(msg)
-      viewModel.clearStatusMessage()
+  LaunchedEffect(uiState.statusBanner?.timestampMillis) {
+    if (uiState.statusBanner != null) {
+      delay(3400L)
+      viewModel.clearStatusBanner()
     }
   }
 
   fun navigateTopLevel(route: String) {
+    if (currentRoute == route) return
     navController.navigate(route) {
       popUpTo(navController.graph.findStartDestination().id) { saveState = true }
       launchSingleTop = true
@@ -205,11 +220,16 @@ private fun SiteKhataMainShell(
     }
   }
 
+  fun safePopBack() {
+    if (navController.previousBackStackEntry != null) {
+      navController.popBackStack()
+    }
+  }
+
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useNavigationRail = maxWidth >= 840.dp
 
     Scaffold(
-      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       containerColor = MaterialTheme.colorScheme.surface,
       contentWindowInsets = WindowInsets(0, 0, 0, 0),
       bottomBar = {
@@ -221,99 +241,157 @@ private fun SiteKhataMainShell(
         }
       },
     ) { innerPadding ->
-      Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-        if (isTopLevelRoute && useNavigationRail) {
-          SiteKhataNavRail(
-            currentRoute = currentRoute,
-            onNavigate = ::navigateTopLevel,
-          )
-          VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Row(modifier = Modifier.fillMaxSize()) {
+          if (isTopLevelRoute && useNavigationRail) {
+            SiteKhataNavRail(
+              currentRoute = currentRoute,
+              onNavigate = ::navigateTopLevel,
+            )
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          }
+
+          Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            NavHost(
+              navController = navController,
+              startDestination = ROUTE_ALL_SITES,
+            ) {
+              composable(ROUTE_ALL_SITES) {
+                AllSitesHomeScreen(
+                  uiState = uiState,
+                  userEmail = userEmail,
+                  onOpenSiteLedger = { siteId ->
+                    viewModel.selectSite(siteId)
+                    navigateTopLevel(ROUTE_SITE_LEDGER)
+                  },
+                  onOpenPartyHistory = { siteId, party ->
+                    viewModel.setHistorySiteFilter(siteId)
+                    viewModel.setHistorySearchQuery(party)
+                    navigateTopLevel(ROUTE_HISTORY)
+                  },
+                  onNewSiteClick = { showCreateSiteSheet = true },
+                  onAddHisabClick = {
+                    addEntryInitialCategory = null
+                    navController.navigate(ROUTE_ADD_ENTRY) { launchSingleTop = true }
+                  },
+                  onToggleSearch = { viewModel.toggleHomeSearch() },
+                  onSearchQueryChange = { viewModel.setHomeSearchQuery(it) },
+                  onSignOutClick = {
+                    signOut(credentialManager = credentialManager, scope = scope)
+                  },
+                )
+              }
+
+              composable(ROUTE_SITE_LEDGER) {
+                SiteLedgerScreen(
+                  uiState = uiState,
+                  onSwitchSiteClick = { showLedgerSitePicker = true },
+                  onAddEntryClick = { preselectedCategory ->
+                    addEntryInitialCategory = preselectedCategory
+                    navController.navigate(ROUTE_ADD_ENTRY) { launchSingleTop = true }
+                  },
+                  onSelectTab = { viewModel.setLedgerTab(it) },
+                  onSelectCategoryFilter = { viewModel.setCategoryFilter(it) },
+                  onSelectCategorySort = { viewModel.setCategorySort(it) },
+                  onRecordPayment = { site, category, party, note, amount, mode, receiptBase64 ->
+                    viewModel.recordPayment(
+                      site = site,
+                      category = category,
+                      party = party,
+                      detail = note,
+                      paidAmount = amount,
+                      paymentMode = mode,
+                      receiptImageBase64 = receiptBase64,
+                    )
+                  },
+                  onEditEntry = { existing, category, party, detail, billAmt, paidAmt, mode ->
+                    viewModel.updateEntry(
+                      existing = existing,
+                      category = category,
+                      party = party,
+                      detail = detail,
+                      billAmount = billAmt,
+                      paidAmount = paidAmt,
+                      paymentMode = mode,
+                    )
+                  },
+                  onDeleteEntry = { entryId -> viewModel.deleteEntry(entryId) },
+                )
+              }
+
+              composable(ROUTE_HISTORY) {
+                FullHisabHistoryScreen(
+                  uiState = uiState,
+                  onSwitchSiteFilterClick = { showHistorySitePicker = true },
+                  onSearchQueryChange = { viewModel.setHistorySearchQuery(it) },
+                  onSelectTypeFilter = { viewModel.setHistoryTypeFilter(it) },
+                  onLoadReceipt = { entryId, inlineFallback, onResult ->
+                    viewModel.loadReceiptForEntry(entryId, inlineFallback, onResult)
+                  },
+                  onNotifyUser = { msg, ok -> viewModel.showStatusBanner(msg, ok) },
+                )
+              }
+
+              composable(ROUTE_ADD_ENTRY) {
+                AddHisabEntryScreen(
+                  activeSite = uiState.activeSite,
+                  initialCategory = addEntryInitialCategory,
+                  isSubmitting = uiState.isSubmitting,
+                  onBackClick = { safePopBack() },
+                  onSwitchSiteClick = { showLedgerSitePicker = true },
+                  onSaveEntry = { site, category, party, detail, billAmount, paidAmount, mode, receiptBase64, onFailed ->
+                    viewModel.addBillEntry(
+                      site = site,
+                      category = category,
+                      party = party,
+                      detail = detail,
+                      billAmount = billAmount,
+                      paidAmount = paidAmount,
+                      paymentMode = mode,
+                      receiptImageBase64 = receiptBase64,
+                      onSuccess = { safePopBack() },
+                      onError = onFailed,
+                    )
+                  },
+                )
+              }
+            }
+          }
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-          NavHost(
-            navController = navController,
-            startDestination = ROUTE_ALL_SITES,
-          ) {
-            composable(ROUTE_ALL_SITES) {
-              AllSitesHomeScreen(
-                uiState = uiState,
-                userEmail = userEmail,
-                onOpenSiteLedger = { siteId ->
-                  viewModel.selectSite(siteId)
-                  navigateTopLevel(ROUTE_SITE_LEDGER)
-                },
-                onOpenPartyHistory = { siteId, party ->
-                  viewModel.setHistorySiteFilter(siteId)
-                  viewModel.setHistorySearchQuery(party)
-                  navigateTopLevel(ROUTE_HISTORY)
-                },
-                onNewSiteClick = { showCreateSiteSheet = true },
-                onAddHisabClick = {
-                  addEntryInitialCategory = null
-                  navController.navigate(ROUTE_ADD_ENTRY)
-                },
-                onToggleSearch = { viewModel.toggleHomeSearch() },
-                onSearchQueryChange = { viewModel.setHomeSearchQuery(it) },
-                onSignOutClick = {
-                  signOut(credentialManager = credentialManager, scope = scope)
-                },
-              )
-            }
-
-            composable(ROUTE_SITE_LEDGER) {
-              SiteLedgerScreen(
-                uiState = uiState,
-                onSwitchSiteClick = { showLedgerSitePicker = true },
-                onAddEntryClick = { preselectedCategory ->
-                  addEntryInitialCategory = preselectedCategory
-                  navController.navigate(ROUTE_ADD_ENTRY)
-                },
-                onSelectTab = { viewModel.setLedgerTab(it) },
-                onSelectCategoryFilter = { viewModel.setCategoryFilter(it) },
-                onSelectCategorySort = { viewModel.setCategorySort(it) },
-                onRecordPayment = { site, category, party, note, amount ->
-                  viewModel.recordPayment(
-                    site = site,
-                    category = category,
-                    party = party,
-                    detail = note,
-                    paidAmount = amount,
-                  )
-                },
-                onDeleteEntry = { entryId -> viewModel.deleteEntry(entryId) },
-              )
-            }
-
-            composable(ROUTE_HISTORY) {
-              FullHisabHistoryScreen(
-                uiState = uiState,
-                onSwitchSiteFilterClick = { showHistorySitePicker = true },
-                onSearchQueryChange = { viewModel.setHistorySearchQuery(it) },
-                onSelectTypeFilter = { viewModel.setHistoryTypeFilter(it) },
-              )
-            }
-
-            composable(ROUTE_ADD_ENTRY) {
-              AddHisabEntryScreen(
-                activeSite = uiState.activeSite,
-                initialCategory = addEntryInitialCategory,
-                isSubmitting = uiState.isSubmitting,
-                onBackClick = { navController.popBackStack() },
-                onSwitchSiteClick = { showLedgerSitePicker = true },
-                onSaveEntry = { site, category, party, detail, billAmount, paidAmount, receiptImageBase64 ->
-                  viewModel.addBillEntry(
-                    site = site,
-                    category = category,
-                    party = party,
-                    detail = detail,
-                    billAmount = billAmount,
-                    paidAmount = paidAmount,
-                    receiptImageBase64 = receiptImageBase64,
-                    onSuccess = { navController.popBackStack() },
-                  )
-                },
-              )
+        // Instant Emerald Green / Error Confirmation Toast Banner
+        val banner = uiState.statusBanner
+        AnimatedVisibility(
+          visible = banner != null,
+          enter = slideInVertically { -it } + fadeIn(),
+          exit = slideOutVertically { -it } + fadeOut(),
+          modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+          if (banner != null) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (banner.isSuccess) EmeraldSaveBanner else MaterialTheme.colorScheme.error,
+              shadowElevation = 6.dp,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(
+                  imageVector = if (banner.isSuccess) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(20.dp),
+                )
+                Text(
+                  text = banner.message,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = Color.White,
+                  modifier = Modifier.weight(1f),
+                )
+              }
             }
           }
         }
@@ -390,9 +468,9 @@ private fun SiteKhataBottomBar(
           },
           colors =
             NavigationBarItemDefaults.colors(
-              selectedIconColor = MaterialTheme.colorScheme.primary,
-              selectedTextColor = MaterialTheme.colorScheme.primary,
-              indicatorColor = MaterialTheme.colorScheme.surfaceContainer,
+              selectedIconColor = NavyHeader,
+              selectedTextColor = NavyHeader,
+              indicatorColor = Color(0xFFD1FAE5),
               unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
               unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
@@ -431,9 +509,9 @@ private fun SiteKhataNavRail(
         },
         colors =
           NavigationRailItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.primary,
-            indicatorColor = MaterialTheme.colorScheme.surfaceContainer,
+            selectedIconColor = NavyHeader,
+            selectedTextColor = NavyHeader,
+            indicatorColor = Color(0xFFD1FAE5),
             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
           ),

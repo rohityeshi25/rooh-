@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
@@ -58,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -68,12 +70,17 @@ import com.example.data.CategorySummary
 import com.example.data.HisabEntry
 import com.example.data.Site
 import com.example.data.formatInr
+import com.example.data.formatPaymentMode
+import com.example.ui.components.EditEntryBottomSheet
 import com.example.ui.components.FilterPillChip
 import com.example.ui.components.HeaderIconButton
 import com.example.ui.components.PayBaakiBottomSheet
 import com.example.ui.components.SiteChipPill
 import com.example.ui.components.SiteKhataHeaderLogoBox
 import com.example.ui.components.StatusBadge
+import com.example.ui.theme.EmeraldSaveBanner
+import com.example.ui.theme.NavyHeader
+import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
 import com.example.viewmodel.CategoryFilter
@@ -90,76 +97,93 @@ fun SiteLedgerScreen(
   onSelectTab: (LedgerTab) -> Unit,
   onSelectCategoryFilter: (CategoryFilter) -> Unit,
   onSelectCategorySort: (CategorySort) -> Unit,
-  onRecordPayment: (site: Site, category: String, party: String, note: String, amount: Long) -> Unit,
+  onRecordPayment: (
+    site: Site,
+    category: String,
+    party: String,
+    note: String,
+    amount: Long,
+    paymentMode: String,
+    receiptBase64: String,
+  ) -> Unit,
+  onEditEntry: (
+    existing: HisabEntry,
+    category: String,
+    party: String,
+    detail: String,
+    billAmount: Long,
+    paidAmount: Long,
+    paymentMode: String,
+  ) -> Unit,
   onDeleteEntry: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val activeSite = uiState.activeSite
   var payingCategory by remember { mutableStateOf<CategorySummary?>(null) }
   var showFilterSheet by remember { mutableStateOf(false) }
+  var entryToEdit by remember { mutableStateOf<HisabEntry?>(null) }
   var entryToDelete by remember { mutableStateOf<HisabEntry?>(null) }
 
   Column(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
   ) {
-    // Sticky Top App Header matching Stitch BJB Site Ledger
+    // Deep Navy Corporate Banking Header
     Surface(
-      color = MaterialTheme.colorScheme.surface,
+      color = NavyHeader,
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Column {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
         Row(
-          modifier =
-            Modifier.fillMaxWidth()
-              .statusBarsPadding()
-              .padding(horizontal = 16.dp, vertical = 12.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f),
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-          ) {
-            SiteKhataHeaderLogoBox(
-              icon = Icons.Outlined.Construction,
-              contentDescription = stringResource(R.string.cd_app_logo),
+          SiteKhataHeaderLogoBox(
+            icon = Icons.Outlined.Construction,
+            contentDescription = stringResource(R.string.cd_app_logo),
+          )
+          Column {
+            Text(
+              text = stringResource(R.string.app_name),
+              style = MaterialTheme.typography.titleMedium,
+              color = NavyHeaderOn,
+              maxLines = 1,
             )
-            Column {
-              Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-              )
-              Text(
-                text = stringResource(R.string.app_tagline_ledger),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-              )
-            }
-          }
-
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            SiteChipPill(
-              label = "Site: ${activeSite?.shortCode ?: "None"}",
-              icon = Icons.Outlined.Apartment,
-              onClick = onSwitchSiteClick,
-              testTag = "ledger_site_chip",
-            )
-            HeaderIconButton(
-              icon = Icons.Outlined.Tune,
-              contentDescription = stringResource(R.string.cd_filter),
-              onClick = { showFilterSheet = true },
-              testTag = "ledger_filter_button",
+            Text(
+              text = stringResource(R.string.app_tagline_ledger),
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White.copy(alpha = 0.78f),
+              maxLines = 1,
             )
           }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          SiteChipPill(
+            label = "Site: ${activeSite?.shortCode ?: "None"}",
+            icon = Icons.Outlined.Apartment,
+            onClick = onSwitchSiteClick,
+            onDarkHeader = true,
+            testTag = "ledger_site_chip",
+          )
+          HeaderIconButton(
+            icon = Icons.Outlined.Tune,
+            contentDescription = stringResource(R.string.cd_filter),
+            onClick = { showFilterSheet = true },
+            onDarkHeader = true,
+            testTag = "ledger_filter_button",
+          )
+        }
       }
     }
 
@@ -173,7 +197,6 @@ fun SiteLedgerScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
-        // Grand Total Hero Summary Card
         item(key = "ledger_hero") {
           SiteHeroSummaryCard(
             baaki = uiState.activeSiteBaaki,
@@ -184,7 +207,6 @@ fun SiteLedgerScreen(
           )
         }
 
-        // Segmented View Tabs (Materials | Entries)
         item(key = "segmented_tabs") {
           SegmentedLedgerTabs(
             selectedTab = uiState.ledgerTab,
@@ -193,7 +215,6 @@ fun SiteLedgerScreen(
         }
 
         if (uiState.ledgerTab == LedgerTab.MATERIALS) {
-          // Filter Chips Row
           item(key = "material_filter_chips") {
             Row(
               modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -266,7 +287,6 @@ fun SiteLedgerScreen(
             }
           }
         } else {
-          // Panel 2: Daily Entries
           val siteEntries = uiState.activeSiteEntries
           if (siteEntries.isEmpty()) {
             item(key = "empty_entries") {
@@ -302,6 +322,7 @@ fun SiteLedgerScreen(
             ) { entry ->
               DailyEntryCard(
                 entry = entry,
+                onEditClick = { entryToEdit = entry },
                 onDeleteClick = { entryToDelete = entry },
               )
             }
@@ -313,21 +334,32 @@ fun SiteLedgerScreen(
     }
   }
 
-  // Pay Baaki Modal Sheet
   val catForPayment = payingCategory
   if (catForPayment != null && activeSite != null) {
     PayBaakiBottomSheet(
       category = catForPayment,
       isSubmitting = uiState.isSubmitting,
       onDismiss = { payingCategory = null },
-      onConfirmPayment = { amount, party, note ->
-        onRecordPayment(activeSite, catForPayment.categoryName, party, note, amount)
+      onConfirmPayment = { amount, party, note, mode, receiptBase64 ->
+        onRecordPayment(activeSite, catForPayment.categoryName, party, note, amount, mode, receiptBase64)
         payingCategory = null
       },
     )
   }
 
-  // Filter & Sort Sheet
+  val editingEntry = entryToEdit
+  if (editingEntry != null) {
+    EditEntryBottomSheet(
+      entry = editingEntry,
+      isSubmitting = uiState.isSubmitting,
+      onDismiss = { entryToEdit = null },
+      onSaveEdit = { cat, party, detail, billAmt, paidAmt, mode ->
+        onEditEntry(editingEntry, cat, party, detail, billAmt, paidAmt, mode)
+        entryToEdit = null
+      },
+    )
+  }
+
   if (showFilterSheet) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -417,7 +449,6 @@ fun SiteLedgerScreen(
     }
   }
 
-  // Delete confirmation dialog
   val pendingDelete = entryToDelete
   if (pendingDelete != null) {
     AlertDialog(
@@ -425,13 +456,14 @@ fun SiteLedgerScreen(
       containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
       title = {
         Text(
-          text = "Delete Entry?",
+          text = "Entry Delete Karein?",
           style = MaterialTheme.typography.headlineMedium,
         )
       },
       text = {
+        val amt = if (pendingDelete.entryType == "BILL") pendingDelete.billAmount else pendingDelete.paidAmount
         Text(
-          text = "Remove ${pendingDelete.category} (${pendingDelete.party}) from this site's ledger?",
+          text = "${pendingDelete.category} (${pendingDelete.party}) - ${formatInr(amt)} ko hisab se hatayein?",
           style = MaterialTheme.typography.bodyMedium,
         )
       },
@@ -490,7 +522,7 @@ private fun SiteHeroSummaryCard(
           Text(
             text = formatInr(baaki),
             style = SiteKhataMonoStyles.displayMobile,
-            color = MaterialTheme.colorScheme.primary,
+            color = NavyHeader,
           )
         }
         StatusBadge(
@@ -544,11 +576,11 @@ private fun SiteHeroSummaryCard(
       Button(
         onClick = onAddEntryClick,
         enabled = hasSite,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         colors =
           ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = EmeraldSaveBanner,
+            contentColor = Color.White,
           ),
         modifier =
           Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ledger_add_site_entry_button"),
@@ -613,7 +645,7 @@ private fun LedgerTabButton(
     onClick = onClick,
     shape = RoundedCornerShape(8.dp),
     color =
-      if (selected) MaterialTheme.colorScheme.surfaceContainerLowest
+      if (selected) NavyHeader
       else MaterialTheme.colorScheme.surfaceContainer,
     shadowElevation = if (selected) 1.dp else 0.dp,
     modifier = modifier.heightIn(min = 40.dp).testTag(testTag),
@@ -623,7 +655,7 @@ private fun LedgerTabButton(
         text = label,
         style = MaterialTheme.typography.labelLarge,
         color =
-          if (selected) MaterialTheme.colorScheme.primary
+          if (selected) Color.White
           else MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
@@ -653,6 +685,7 @@ private fun CategoryLedgerCard(
           text = category.categoryName,
           style = MaterialTheme.typography.titleSmall,
           color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
         Text(
           text = formatInr(0L),
@@ -692,7 +725,7 @@ private fun CategoryLedgerCard(
             color = MaterialTheme.colorScheme.onSurface,
           )
           Text(
-            text = "Bill ${formatInr(category.totalBill)} · Diya ${formatInr(category.totalPaid)}",
+            text = "Bill ${formatInr(category.totalBill)} \u00B7 Diya ${formatInr(category.totalPaid)}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -720,7 +753,7 @@ private fun CategoryLedgerCard(
                 .clip(CircleShape)
                 .background(
                   if (category.baaki == 0L) MaterialTheme.extendedColors.success
-                  else MaterialTheme.colorScheme.primary
+                  else NavyHeader
                 ),
           )
         }
@@ -754,8 +787,8 @@ private fun CategoryLedgerCard(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = EmeraldSaveBanner,
+                contentColor = Color.White,
               ),
             modifier =
               Modifier.heightIn(min = 40.dp).testTag("pay_baaki_button_${category.categoryName}"),
@@ -780,6 +813,7 @@ private fun CategoryLedgerCard(
 @Composable
 private fun DailyEntryCard(
   entry: HisabEntry,
+  onEditClick: () -> Unit,
   onDeleteClick: () -> Unit,
 ) {
   val ext = MaterialTheme.extendedColors
@@ -807,9 +841,12 @@ private fun DailyEntryCard(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
           )
-          val detailPart = if (entry.detail.isNotBlank()) " · ${entry.detail}" else ""
+          val detailPart = if (entry.detail.isNotBlank()) " \u00B7 ${entry.detail}" else ""
+          val modePart =
+            if (isPaymentOnly || entry.paidAmount > 0L) " \u00B7 ${formatPaymentMode(entry.paymentMode)}"
+            else ""
           Text(
-            text = "Party: ${entry.party}$detailPart",
+            text = "Party: ${entry.party}$detailPart$modePart",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
@@ -818,7 +855,7 @@ private fun DailyEntryCard(
         }
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
           StatusBadge(
             text =
@@ -829,9 +866,20 @@ private fun DailyEntryCard(
             showIcon = false,
           )
           Icon(
+            imageVector = Icons.Outlined.Edit,
+            contentDescription = "Edit Entry",
+            tint = NavyHeader,
+            modifier =
+              Modifier.size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onEditClick)
+                .padding(6.dp)
+                .testTag("edit_entry_${entry.id}"),
+          )
+          Icon(
             imageVector = Icons.Outlined.DeleteOutline,
             contentDescription = stringResource(R.string.cd_delete_entry),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.error,
             modifier =
               Modifier.size(32.dp)
                 .clip(CircleShape)
