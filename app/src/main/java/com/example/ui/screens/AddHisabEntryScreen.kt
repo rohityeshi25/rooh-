@@ -1,7 +1,12 @@
-package com.example.ui.screens
+﻿package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,9 +33,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,9 +49,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +61,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,6 +80,8 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.components.siteKhataTextFieldColors
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
+import com.example.util.compressUriToBase64
+import com.example.util.decodeBase64ToBitmap
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -83,9 +98,11 @@ fun AddHisabEntryScreen(
     detail: String,
     billAmount: Long,
     paidAmount: Long,
+    receiptImageBase64: String,
   ) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
   var selectedCategory by remember(initialCategory) {
     mutableStateOf(
       initialCategory?.takeIf { it in DEFAULT_CATEGORIES } ?: DEFAULT_CATEGORIES.first()
@@ -96,8 +113,24 @@ fun AddHisabEntryScreen(
   var detailText by remember { mutableStateOf("") }
   var billText by remember { mutableStateOf("") }
   var paidText by remember { mutableStateOf("") }
+  var receiptBase64 by remember { mutableStateOf("") }
   var validationError by remember { mutableStateOf<String?>(null) }
   var savedSuccessBanner by remember { mutableStateOf(false) }
+
+  val photoPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+      if (uri != null) {
+        val compressed = compressUriToBase64(context, uri)
+        if (compressed != null) {
+          receiptBase64 = compressed
+          validationError = null
+        } else {
+          validationError = "Photo bahut badi hai, kripya koi aur screenshot chunein."
+        }
+      }
+    }
+
+  val previewBitmap = remember(receiptBase64) { decodeBase64ToBitmap(receiptBase64) }
 
   val billAmount = billText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
   val rawPaidAmount = paidText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
@@ -108,7 +141,6 @@ fun AddHisabEntryScreen(
   Column(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).imePadding(),
   ) {
-    // Task Flow Header matching Stitch Add Hisab Entry
     Surface(
       color = MaterialTheme.colorScheme.surface,
       modifier = Modifier.fillMaxWidth(),
@@ -160,7 +192,6 @@ fun AddHisabEntryScreen(
       }
     }
 
-    // Main Scrollable Form
     Box(
       modifier = Modifier.weight(1f).fillMaxWidth(),
       contentAlignment = Alignment.TopCenter,
@@ -173,7 +204,6 @@ fun AddHisabEntryScreen(
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
-        // 1. Quick Category Picker + Full Dropdown
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
             text = stringResource(R.string.add_entry_step_category),
@@ -248,7 +278,6 @@ fun AddHisabEntryScreen(
           }
         }
 
-        // 2. Party & Detail Card
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -300,7 +329,6 @@ fun AddHisabEntryScreen(
           }
         }
 
-        // 3. Bill & Payment (Auto-Math) Card
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -374,7 +402,6 @@ fun AddHisabEntryScreen(
               }
             }
 
-            // Quick Fill Chips
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Surface(
                 onClick = { paidText = "0" },
@@ -406,7 +433,6 @@ fun AddHisabEntryScreen(
               }
             }
 
-            // Live Calculated Baaki Box
             Surface(
               shape = RoundedCornerShape(12.dp),
               color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -440,6 +466,78 @@ fun AddHisabEntryScreen(
                   isPending = !isFullyPaid,
                 )
               }
+            }
+          }
+        }
+
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLowest,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column {
+                Text(
+                  text = "Payment Screenshot / Bill Photo",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "Optional · Bina photo ke bhi entry save hogi",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              if (previewBitmap != null) {
+                TextButton(onClick = { receiptBase64 = "" }) {
+                  Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("Hatayein")
+                }
+              }
+            }
+
+            if (previewBitmap != null) {
+              Image(
+                bitmap = previewBitmap.asImageBitmap(),
+                contentDescription = "Payment Screenshot",
+                contentScale = ContentScale.Crop,
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .height(170.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+              )
+            }
+
+            OutlinedButton(
+              onClick = {
+                photoPickerLauncher.launch(
+                  PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+              },
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.AddPhotoAlternate,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text =
+                  if (previewBitmap == null) "Gallery se Screenshot / Photo Chunein"
+                  else "Photo Badlein (Change Photo)",
+              )
             }
           }
         }
@@ -489,7 +587,6 @@ fun AddHisabEntryScreen(
       }
     }
 
-    // Sticky Save Footer matching Stitch Add Hisab Entry
     Surface(
       color = MaterialTheme.colorScheme.surface,
       modifier = Modifier.fillMaxWidth(),
@@ -518,6 +615,7 @@ fun AddHisabEntryScreen(
                     detailText.trim(),
                     billAmount,
                     effectivePaidAmount,
+                    receiptBase64,
                   )
                 }
               }

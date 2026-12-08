@@ -1,4 +1,4 @@
-package com.example.viewmodel
+﻿package com.example.viewmodel
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -111,7 +111,7 @@ data class SiteKhataUiState(
               "Abhi koi entry nahi"
             } else {
               val entryWord = if (siteEntries.size == 1) "entry" else "entries"
-              "$distinctCats · ${siteEntries.size} $entryWord"
+              "$distinctCats Â· ${siteEntries.size} $entryWord"
             }
           SiteSummary(
             site = site,
@@ -146,13 +146,13 @@ data class SiteKhataUiState(
           val detailSummary =
             buildString {
               append(first.siteName)
-              append(" · ")
+              append(" Â· ")
               append(first.category)
               if (latestBillDetail.isNotBlank() && !latestBillDetail.equals("khadi supply", true)) {
                 val cleaned =
                   latestBillDetail.removePrefix("reti ").removePrefix("Reti ").trim()
                 if (cleaned.isNotBlank()) {
-                  append(" · ")
+                  append(" Â· ")
                   append(cleaned)
                 }
               }
@@ -276,7 +276,7 @@ data class SiteKhataUiState(
           val afterBill = prevBaaki + entry.billAmount
           runningBalanceByKey[key] = afterBill
           val billDetail =
-            if (entry.detail.isNotBlank()) "${entry.detail} · Naya bill" else "Naya bill"
+            if (entry.detail.isNotBlank()) "${entry.detail} Â· Naya bill" else "Naya bill"
           events.add(
             PassbookEvent(
               id = "${entry.id}_bill",
@@ -292,6 +292,7 @@ data class SiteKhataUiState(
               baakiAfter = afterBill,
               timeLabel = formatTimeLabel(entry.entryTimeMillis),
               sortMillis = entry.entryTimeMillis,
+              receiptImageBase64 = entry.receiptImageBase64,
             )
           )
           if (entry.paidAmount > 0L) {
@@ -319,6 +320,7 @@ data class SiteKhataUiState(
                 baakiAfter = afterPay,
                 timeLabel = formatTimeLabel(payMillis),
                 sortMillis = payMillis,
+                receiptImageBase64 = entry.receiptImageBase64,
               )
             )
           }
@@ -340,6 +342,7 @@ data class SiteKhataUiState(
               baakiAfter = afterPay,
               timeLabel = formatTimeLabel(entry.entryTimeMillis),
               sortMillis = entry.entryTimeMillis,
+              receiptImageBase64 = entry.receiptImageBase64,
             )
           )
         }
@@ -547,6 +550,7 @@ class SiteKhataViewModel(
     detail: String,
     billAmount: Long,
     paidAmount: Long,
+    receiptImageBase64: String = "",
     onSuccess: () -> Unit = {},
   ) {
     viewModelScope.launch {
@@ -561,6 +565,7 @@ class SiteKhataViewModel(
           detail = detail,
           billAmount = billAmount,
           paidAmount = paidAmount,
+          receiptImageBase64 = receiptImageBase64,
         )
       _isSubmitting.value = false
       result.fold(
@@ -643,3 +648,4 @@ class SiteKhataViewModel(
     const val STOP_TIMEOUT_MILLIS = 5000L
   }
 }
+

@@ -1,4 +1,4 @@
-package com.example
+﻿package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -301,7 +301,7 @@ private fun SiteKhataMainShell(
                 isSubmitting = uiState.isSubmitting,
                 onBackClick = { navController.popBackStack() },
                 onSwitchSiteClick = { showLedgerSitePicker = true },
-                onSaveEntry = { site, category, party, detail, billAmount, paidAmount ->
+                onSaveEntry = { site, category, party, detail, billAmount, paidAmount, receiptImageBase64 ->
                   viewModel.addBillEntry(
                     site = site,
                     category = category,
@@ -309,6 +309,7 @@ private fun SiteKhataMainShell(
                     detail = detail,
                     billAmount = billAmount,
                     paidAmount = paidAmount,
+                    receiptImageBase64 = receiptImageBase64,
                     onSuccess = { navController.popBackStack() },
                   )
                 },
@@ -441,3 +442,4 @@ private fun SiteKhataNavRail(
     }
   }
 }
+
