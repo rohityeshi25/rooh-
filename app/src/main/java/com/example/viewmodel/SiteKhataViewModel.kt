@@ -1,4 +1,4 @@
-﻿package com.example.viewmodel
+package com.example.viewmodel
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -111,7 +111,7 @@ data class SiteKhataUiState(
               "Abhi koi entry nahi"
             } else {
               val entryWord = if (siteEntries.size == 1) "entry" else "entries"
-              "$distinctCats Â· ${siteEntries.size} $entryWord"
+              "$distinctCats · ${siteEntries.size} $entryWord"
             }
           SiteSummary(
             site = site,
@@ -146,13 +146,13 @@ data class SiteKhataUiState(
           val detailSummary =
             buildString {
               append(first.siteName)
-              append(" Â· ")
+              append(" · ")
               append(first.category)
               if (latestBillDetail.isNotBlank() && !latestBillDetail.equals("khadi supply", true)) {
                 val cleaned =
                   latestBillDetail.removePrefix("reti ").removePrefix("Reti ").trim()
                 if (cleaned.isNotBlank()) {
-                  append(" Â· ")
+                  append(" · ")
                   append(cleaned)
                 }
               }
@@ -276,7 +276,7 @@ data class SiteKhataUiState(
           val afterBill = prevBaaki + entry.billAmount
           runningBalanceByKey[key] = afterBill
           val billDetail =
-            if (entry.detail.isNotBlank()) "${entry.detail} Â· Naya bill" else "Naya bill"
+            if (entry.detail.isNotBlank()) "${entry.detail} · Naya bill" else "Naya bill"
           events.add(
             PassbookEvent(
               id = "${entry.id}_bill",
@@ -648,4 +648,3 @@ class SiteKhataViewModel(
     const val STOP_TIMEOUT_MILLIS = 5000L
   }
 }
-

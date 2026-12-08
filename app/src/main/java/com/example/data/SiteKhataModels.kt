@@ -1,4 +1,4 @@
-﻿package com.example.data
+package com.example.data
 
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
@@ -12,27 +12,27 @@ import java.util.Locale
 import kotlin.math.abs
 
 val DEFAULT_CATEGORIES: List<String> = listOf(
-  "à¤°à¥‡à¤¤à¥€ (Reti)",
-  "à¤–à¤¡à¤¼à¥€ (Khadi)",
-  "à¤ˆà¤‚à¤Ÿ / à¤µà¥€à¤Ÿ (Vit)",
-  "à¤®à¥à¤°à¥à¤® (Murum)",
-  "à¤¸à¥€à¤®à¥‡à¤‚à¤Ÿ (Cement)",
-  "à¤²à¥‹à¤¹à¤¾ / à¤¸à¤²à¤¿à¤¯à¤¾ (Lokhand)",
-  "à¤ªà¥à¤²à¤‚à¤¬à¤° (Plumber)",
-  "à¤‡à¤²à¥‡à¤•à¥à¤Ÿà¥à¤°à¥€à¤¶à¤¿à¤¯à¤¨ (Electrician)",
-  "à¤‡à¤‚à¤œà¥€à¤¨à¤¿à¤¯à¤° (Engineer)",
-  "à¤®à¤¿à¤¸à¥à¤¤à¥à¤°à¥€ / à¤²à¥‡à¤¬à¤° (Mistri)",
-  "à¤ªà¥‡à¤‚à¤Ÿà¤° (Painter)",
-  "à¤«à¤°à¥à¤¨à¥€à¤šà¤° (Furniture)",
-  "JCB / à¤®à¤¶à¥€à¤¨à¤°à¥€",
-  "à¤ªà¤—à¤¾à¤° / à¤–à¤°à¥à¤š",
+  "रेती (Reti)",
+  "खड़ी (Khadi)",
+  "ईंट / वीट (Vit)",
+  "मुरुम (Murum)",
+  "सीमेंट (Cement)",
+  "लोहा / सलिया (Lokhand)",
+  "प्लंबर (Plumber)",
+  "इलेक्ट्रीशियन (Electrician)",
+  "इंजीनियर (Engineer)",
+  "मिस्त्री / लेबर (Mistri)",
+  "पेंटर (Painter)",
+  "फर्नीचर (Furniture)",
+  "JCB / मशीनरी",
+  "पगार / खर्च",
 )
 
 val QUICK_PICK_CATEGORIES: List<Pair<String, String>> = listOf(
-  "à¤°à¥‡à¤¤à¥€ (Reti)" to "à¤°à¥‡à¤¤à¥€ (Reti)",
-  "à¤–à¤¡à¤¼à¥€ (Khadi)" to "à¤–à¤¡à¤¼à¥€ (Khadi)",
-  "à¤¸à¥€à¤®à¥‡à¤‚à¤Ÿ (Cement)" to "à¤¸à¥€à¤®à¥‡à¤‚à¤Ÿ (Cement)",
-  "à¤®à¤¿à¤¸à¥à¤¤à¥à¤°à¥€ / à¤²à¥‡à¤¬à¤° (Mistri)" to "à¤®à¤¿à¤¸à¥à¤¤à¥à¤°à¥€ / à¤²à¥‡à¤¬à¤°",
+  "रेती (Reti)" to "रेती (Reti)",
+  "खड़ी (Khadi)" to "खड़ी (Khadi)",
+  "सीमेंट (Cement)" to "सीमेंट (Cement)",
+  "मिस्त्री / लेबर (Mistri)" to "मिस्त्री / लेबर",
 )
 
 val SITE_ICON_TYPES: List<Pair<String, String>> = listOf(
@@ -141,7 +141,7 @@ fun formatInr(amount: Long): String {
       }
       sb.reverse().append(',').append(lastThree).toString()
     }
-  return if (negative) "-â‚¹$formatted" else "â‚¹$formatted"
+  return if (negative) "-₹$formatted" else "₹$formatted"
 }
 
 fun shortCategoryName(fullCategory: String): String {
@@ -178,4 +178,3 @@ fun formatDateGroup(millis: Long, nowMillis: Long = System.currentTimeMillis()):
 fun formatTimeLabel(millis: Long): String {
   return SimpleDateFormat("hh:mm a", Locale.ENGLISH).format(Date(millis))
 }
-

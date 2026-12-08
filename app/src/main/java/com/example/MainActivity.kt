@@ -1,4 +1,4 @@
-﻿package com.example
+package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -442,4 +442,3 @@ private fun SiteKhataNavRail(
     }
   }
 }
-
