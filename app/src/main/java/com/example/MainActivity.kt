@@ -212,7 +212,7 @@ private fun SiteKhataMainShell(
   }
 
   fun navigateTopLevel(route: String) {
-    if (currentRoute == route) return
+    if (navController.currentDestination?.route == route) return
     navController.navigate(route) {
       popUpTo(navController.graph.findStartDestination().id) { saveState = true }
       launchSingleTop = true
@@ -236,7 +236,7 @@ private fun SiteKhataMainShell(
         if (isTopLevelRoute && !useNavigationRail) {
           SiteKhataBottomBar(
             currentRoute = currentRoute,
-            onNavigate = ::navigateTopLevel,
+            onNavigate = { route -> navigateTopLevel(route) },
           )
         }
       },
@@ -246,7 +246,7 @@ private fun SiteKhataMainShell(
           if (isTopLevelRoute && useNavigationRail) {
             SiteKhataNavRail(
               currentRoute = currentRoute,
-              onNavigate = ::navigateTopLevel,
+              onNavigate = { route -> navigateTopLevel(route) },
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
           }
