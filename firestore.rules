@@ -32,6 +32,12 @@ service cloud.firestore {
       return ts is timestamp && ts <= request.time;
     }
 
+    function hasValidSoftDeleteFields(data) {
+      return (!data.keys().hasAny(['isDeleted']) || data.isDeleted is bool) &&
+             (!data.keys().hasAny(['deletedAt']) || data.deletedAt == null || data.deletedAt is int) &&
+             (!data.keys().hasAny(['deletedBy']) || data.deletedBy == null || data.deletedBy is string);
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.userId is string &&
@@ -53,7 +59,17 @@ service cloud.firestore {
              data.iconType is string &&
              data.iconType in ['apartment', 'home_work', 'construction', 'foundation'] &&
              isValidTimestamp(data.createdAt) &&
-             isValidTimestamp(data.updatedAt);
+             isValidTimestamp(data.updatedAt) &&
+             hasValidSoftDeleteFields(data);
+    }
+
+    function isValidSubSite(data) {
+      return isValidId(data.parentSiteId) &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 80 &&
+             isValidTimestamp(data.createdAt) &&
+             hasValidSoftDeleteFields(data);
     }
 
     function isValidHisabEntry(data) {
@@ -84,7 +100,12 @@ service cloud.firestore {
              data.entryTimeMillis is int &&
              data.entryTimeMillis > 0 &&
              isValidTimestamp(data.createdAt) &&
-             isValidTimestamp(data.updatedAt);
+             isValidTimestamp(data.updatedAt) &&
+             (!data.keys().hasAny(['subSiteId']) || data.subSiteId == null || isValidId(data.subSiteId)) &&
+             (!data.keys().hasAny(['subSiteName']) ||
+               data.subSiteName == null ||
+               (data.subSiteName is string && data.subSiteName.size() <= 80)) &&
+             hasValidSoftDeleteFields(data);
     }
 
     // --- Collection Rules ---
@@ -115,7 +136,10 @@ service cloud.firestore {
                          isValidId(userId) &&
                          isValidId(siteId) &&
                          incoming().keys().hasAll(['name', 'shortCode', 'iconType', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['name', 'shortCode', 'iconType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'name', 'shortCode', 'iconType', 'createdAt', 'updatedAt',
+                           'isDeleted', 'deletedAt', 'deletedBy'
+                         ]) &&
                          isValidSite(incoming());
 
         allow update: if isOwner(userId) &&
@@ -123,9 +147,39 @@ service cloud.firestore {
                          isValidId(siteId) &&
                          isValidSite(incoming()) &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortCode', 'iconType', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'shortCode', 'iconType', 'updatedAt',
+                           'isDeleted', 'deletedAt', 'deletedBy'
+                         ]);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(siteId);
+      }
+
+      match /sub_sites/{subSiteId} {
+        allow get, list: if isOwner(userId) && isValidId(userId) && isValidId(subSiteId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(subSiteId) &&
+                         incoming().keys().hasAll(['parentSiteId', 'name', 'createdAt']) &&
+                         incoming().keys().hasOnly([
+                           'parentSiteId', 'name', 'createdAt',
+                           'isDeleted', 'deletedAt', 'deletedBy'
+                         ]) &&
+                         isValidSubSite(incoming()) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/sites/$(incoming().parentSiteId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(subSiteId) &&
+                         isValidSubSite(incoming()) &&
+                         incoming().parentSiteId == existing().parentSiteId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'isDeleted', 'deletedAt', 'deletedBy'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(subSiteId);
       }
 
       match /entries/{entryId} {
@@ -143,10 +197,19 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'siteId', 'siteName', 'category', 'party', 'detail',
                            'entryType', 'billAmount', 'paidAmount', 'entryTimeMillis',
+                           'subSiteId', 'subSiteName', 'isDeleted', 'deletedAt', 'deletedBy',
                            'createdAt', 'updatedAt'
                          ]) &&
                          isValidHisabEntry(incoming()) &&
-                         existsAfter(/databases/$(database)/documents/users/$(userId)/sites/$(incoming().siteId));
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/sites/$(incoming().siteId)) &&
+                         (
+                           !incoming().keys().hasAny(['subSiteId']) ||
+                           incoming().subSiteId == null ||
+                           (
+                             existsAfter(/databases/$(database)/documents/users/$(userId)/sub_sites/$(incoming().subSiteId)) &&
+                             getAfter(/databases/$(database)/documents/users/$(userId)/sub_sites/$(incoming().subSiteId)).data.parentSiteId == incoming().siteId
+                           )
+                         );
 
         allow update: if isOwner(userId) &&
                          isValidId(userId) &&
@@ -157,10 +220,40 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'siteName', 'category', 'party', 'detail',
-                           'billAmount', 'paidAmount', 'entryTimeMillis', 'updatedAt'
+                           'billAmount', 'paidAmount', 'entryTimeMillis', 'updatedAt',
+                           'isDeleted', 'deletedAt', 'deletedBy'
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+      }
+
+      match /receipts/{receiptId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(receiptId);
+        allow list: if false;
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(receiptId) &&
+                         incoming().keys().hasAll(['entryId', 'imageBase64', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['entryId', 'imageBase64', 'createdAt', 'updatedAt']) &&
+                         incoming().entryId == receiptId &&
+                         incoming().imageBase64 is string &&
+                         incoming().imageBase64.size() <= 600000 &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/entries/$(receiptId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(receiptId) &&
+                         incoming().entryId == existing().entryId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().imageBase64 is string &&
+                         incoming().imageBase64.size() <= 600000 &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['imageBase64', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(receiptId);
       }
     }
   }

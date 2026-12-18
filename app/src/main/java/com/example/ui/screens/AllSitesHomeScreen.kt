@@ -64,6 +64,8 @@ import com.example.data.PartyBalance
 import com.example.data.SiteSummary
 import com.example.data.formatInr
 import com.example.ui.components.HeaderIconButton
+import com.example.ui.components.ProfileSettingsBottomSheet
+import com.example.ui.components.RecycleBinBottomSheet
 import com.example.ui.components.SiteChipPill
 import com.example.ui.components.SiteKhataHeaderLogoBox
 import com.example.ui.components.StatusBadge
@@ -71,9 +73,6 @@ import com.example.ui.components.siteIconVector
 import com.example.ui.components.siteKhataTextFieldColors
 import com.example.ui.theme.SiteKhataMonoStyles
 import androidx.compose.ui.graphics.Color
-import com.example.ui.theme.EmeraldSaveBanner
-import com.example.ui.theme.NavyHeader
-import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.extendedColors
 import com.example.viewmodel.LedgerDataState
 import com.example.viewmodel.SiteKhataUiState
@@ -89,9 +88,18 @@ fun AllSitesHomeScreen(
   onToggleSearch: () -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onSignOutClick: () -> Unit,
+  isDarkTheme: Boolean,
+  onDarkThemeChange: (Boolean) -> Unit,
+  onRestoreSite: (String) -> Unit,
+  onRestoreSubSite: (String) -> Unit,
+  onRestoreEntry: (String) -> Unit,
+  onDeleteSiteForever: (String) -> Unit,
+  onDeleteSubSiteForever: (String) -> Unit,
+  onDeleteEntryForever: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var showAccountMenu by remember { mutableStateOf(false) }
+  var showProfileSettings by remember { mutableStateOf(false) }
+  var showRecycleBin by remember { mutableStateOf(false) }
 
   Column(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
@@ -155,53 +163,12 @@ fun AllSitesHomeScreen(
               HeaderIconButton(
                 icon = Icons.Outlined.AccountCircle,
                 contentDescription = stringResource(R.string.cd_account),
-                onClick = { showAccountMenu = true },
+                onClick = { showProfileSettings = true },
                 testTag = "account_menu_button",
               )
-              DropdownMenu(
-                expanded = showAccountMenu,
-                onDismissRequest = { showAccountMenu = false },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-              ) {
-                if (!userEmail.isNullOrBlank()) {
-                  DropdownMenuItem(
-                    text = {
-                      Text(
-                        text = userEmail,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    },
-                    onClick = { showAccountMenu = false },
-                    enabled = false,
-                  )
-                  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                DropdownMenuItem(
-                  text = {
-                    Text(
-                      text = stringResource(R.string.auth_sign_out),
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = MaterialTheme.colorScheme.error,
-                    )
-                  },
-                  leadingIcon = {
-                    Icon(
-                      imageVector = Icons.AutoMirrored.Outlined.Logout,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.error,
-                      modifier = Modifier.size(18.dp),
-                    )
-                  },
-                  onClick = {
-                    showAccountMenu = false
-                    onSignOutClick()
-                  },
-                  modifier = Modifier.testTag("sign_out_menu_item"),
-                )
-              }
             }
           }
+
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       }
@@ -404,6 +371,39 @@ fun AllSitesHomeScreen(
           }
         }
       }
+
+      if (showProfileSettings) {
+        ProfileSettingsBottomSheet(
+          userEmail = userEmail,
+          isDarkTheme = isDarkTheme,
+          onDarkThemeChange = onDarkThemeChange,
+          onOpenRecycleBin = {
+            showProfileSettings = false
+            showRecycleBin = true
+          },
+          onSignOut = {
+            showProfileSettings = false
+            onSignOutClick()
+          },
+          onDismiss = { showProfileSettings = false },
+        )
+      }
+
+      if (showRecycleBin) {
+        RecycleBinBottomSheet(
+          deletedSites = uiState.deletedSites,
+          deletedSubSites = uiState.deletedSubSites,
+          deletedEntries = uiState.deletedEntries,
+          siteNames = (uiState.sites + uiState.deletedSites).associate { it.id to it.name },
+          onRestoreSite = onRestoreSite,
+          onRestoreSubSite = onRestoreSubSite,
+          onRestoreEntry = onRestoreEntry,
+          onDeleteSiteForever = onDeleteSiteForever,
+          onDeleteSubSiteForever = onDeleteSubSiteForever,
+          onDeleteEntryForever = onDeleteEntryForever,
+          onDismiss = { showRecycleBin = false },
+        )
+      }
     }
 
     // Sticky Bottom Action Bar matching Stitch Home
@@ -423,8 +423,8 @@ fun AllSitesHomeScreen(
             shape = RoundedCornerShape(8.dp),
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = EmeraldSaveBanner,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = MaterialTheme.extendedColors.success,
+                contentColor = MaterialTheme.extendedColors.onSuccess,
               ),
             modifier =
               Modifier.fillMaxWidth()
@@ -529,7 +529,7 @@ private fun OverallBalanceHeroCard(
           Text(
             text = formatInr(totalPaid),
             style = SiteKhataMonoStyles.monoMd,
-            color = ext.success,
+            color = ext.cashOut,
           )
         }
       }

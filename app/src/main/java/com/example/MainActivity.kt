@@ -47,6 +47,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -55,9 +56,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -81,15 +82,15 @@ import com.example.ui.screens.AddHisabEntryScreen
 import com.example.ui.screens.AllSitesHomeScreen
 import com.example.ui.screens.FullHisabHistoryScreen
 import com.example.ui.screens.SiteLedgerScreen
-import com.example.ui.theme.EmeraldSaveBanner
-import com.example.ui.theme.NavyHeader
 import com.example.ui.theme.SiteKhataTheme
+import com.example.ui.theme.extendedColors
 import com.example.viewmodel.SiteKhataViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import androidx.core.view.WindowCompat
 
 const val ROUTE_ALL_SITES = "all_sites_home"
 const val ROUTE_SITE_LEDGER = "site_ledger"
@@ -133,16 +134,34 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    val themePreferences = getSharedPreferences("sitekhata_preferences", MODE_PRIVATE)
     setContent {
-      SiteKhataTheme {
-        SiteKhataAppRoot()
+      var isDarkTheme by remember {
+        mutableStateOf(themePreferences.getBoolean("dark_theme", isSystemInDarkTheme()))
+      }
+      SideEffect {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDarkTheme
+        controller.isAppearanceLightNavigationBars = !isDarkTheme
+      }
+      SiteKhataTheme(darkTheme = isDarkTheme) {
+        SiteKhataAppRoot(
+          isDarkTheme = isDarkTheme,
+          onDarkThemeChange = { enabled ->
+            isDarkTheme = enabled
+            themePreferences.edit().putBoolean("dark_theme", enabled).apply()
+          },
+        )
       }
     }
   }
 }
 
 @Composable
-private fun SiteKhataAppRoot() {
+private fun SiteKhataAppRoot(
+  isDarkTheme: Boolean,
+  onDarkThemeChange: (Boolean) -> Unit,
+) {
   var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
   DisposableEffect(Unit) {
@@ -160,6 +179,8 @@ private fun SiteKhataAppRoot() {
       SiteKhataMainShell(
         currentUserId = uid,
         userEmail = user.email,
+        isDarkTheme = isDarkTheme,
+        onDarkThemeChange = onDarkThemeChange,
       )
     }
   }
@@ -169,6 +190,8 @@ private fun SiteKhataAppRoot() {
 private fun SiteKhataMainShell(
   currentUserId: String,
   userEmail: String?,
+  isDarkTheme: Boolean,
+  onDarkThemeChange: (Boolean) -> Unit,
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -276,6 +299,14 @@ private fun SiteKhataMainShell(
                   },
                   onToggleSearch = { viewModel.toggleHomeSearch() },
                   onSearchQueryChange = { viewModel.setHomeSearchQuery(it) },
+                  isDarkTheme = isDarkTheme,
+                  onDarkThemeChange = onDarkThemeChange,
+                  onRestoreSite = { viewModel.setSiteDeleted(it, deleted = false) },
+                  onRestoreSubSite = { viewModel.setSubSiteDeleted(it, deleted = false) },
+                  onRestoreEntry = { viewModel.setEntryDeleted(it, deleted = false) },
+                  onDeleteSiteForever = viewModel::permanentlyDeleteSite,
+                  onDeleteSubSiteForever = viewModel::permanentlyDeleteSubSite,
+                  onDeleteEntryForever = viewModel::permanentlyDeleteEntry,
                   onSignOutClick = {
                     signOut(credentialManager = credentialManager, scope = scope)
                   },
@@ -286,6 +317,10 @@ private fun SiteKhataMainShell(
                 SiteLedgerScreen(
                   uiState = uiState,
                   onSwitchSiteClick = { showLedgerSitePicker = true },
+                  onSelectSubSite = { viewModel.selectSubSite(it) },
+                  onAddSubSite = { viewModel.createSubSite(it) },
+                  onDeleteSite = { viewModel.setSiteDeleted(it, deleted = true) },
+                  onDeleteSubSite = { viewModel.setSubSiteDeleted(it, deleted = true) },
                   onAddEntryClick = { preselectedCategory ->
                     addEntryInitialCategory = preselectedCategory
                     navController.navigate(ROUTE_ADD_ENTRY) { launchSingleTop = true }
@@ -293,7 +328,7 @@ private fun SiteKhataMainShell(
                   onSelectTab = { viewModel.setLedgerTab(it) },
                   onSelectCategoryFilter = { viewModel.setCategoryFilter(it) },
                   onSelectCategorySort = { viewModel.setCategorySort(it) },
-                  onRecordPayment = { site, category, party, note, amount, mode, receiptBase64 ->
+                  onRecordPayment = { site, category, party, note, amount, mode, receiptBase64, subSiteId, subSiteName ->
                     viewModel.recordPayment(
                       site = site,
                       category = category,
@@ -302,6 +337,8 @@ private fun SiteKhataMainShell(
                       paidAmount = amount,
                       paymentMode = mode,
                       receiptImageBase64 = receiptBase64,
+                      subSiteId = subSiteId,
+                      subSiteName = subSiteName,
                     )
                   },
                   onEditEntry = { existing, category, party, detail, billAmt, paidAmt, mode, newReceipt, removeReceipt ->
@@ -354,11 +391,13 @@ private fun SiteKhataMainShell(
               composable(ROUTE_ADD_ENTRY) {
                 AddHisabEntryScreen(
                   activeSite = uiState.activeSite,
+                  subSites = uiState.activeSiteSubSites,
+                  initialSubSiteId = uiState.selectedSubSiteId,
                   initialCategory = addEntryInitialCategory,
                   isSubmitting = uiState.isSubmitting,
                   onBackClick = { safePopBack() },
                   onSwitchSiteClick = { showLedgerSitePicker = true },
-                  onSaveEntry = { site, category, party, detail, billAmount, paidAmount, mode, receiptBase64, onFailed ->
+                  onSaveEntry = { site, category, party, detail, billAmount, paidAmount, mode, receiptBase64, entryTimeMillis, subSiteId, subSiteName, onFailed ->
                     viewModel.addBillEntry(
                       site = site,
                       category = category,
@@ -368,6 +407,9 @@ private fun SiteKhataMainShell(
                       paidAmount = paidAmount,
                       paymentMode = mode,
                       receiptImageBase64 = receiptBase64,
+                      entryTimeMillis = entryTimeMillis,
+                      subSiteId = subSiteId,
+                      subSiteName = subSiteName,
                       onSuccess = { safePopBack() },
                       onError = onFailed,
                     )
@@ -380,6 +422,12 @@ private fun SiteKhataMainShell(
 
         // Instant Emerald Green / Error Confirmation Toast Banner
         val banner = uiState.statusBanner
+        val bannerColor =
+          if (banner?.isSuccess == true) MaterialTheme.extendedColors.success
+          else MaterialTheme.colorScheme.error
+        val bannerContentColor =
+          if (banner?.isSuccess == true) MaterialTheme.extendedColors.onSuccess
+          else MaterialTheme.colorScheme.onError
         AnimatedVisibility(
           visible = banner != null,
           enter = slideInVertically { -it } + fadeIn(),
@@ -389,7 +437,7 @@ private fun SiteKhataMainShell(
           if (banner != null) {
             Surface(
               shape = RoundedCornerShape(12.dp),
-              color = if (banner.isSuccess) EmeraldSaveBanner else MaterialTheme.colorScheme.error,
+              color = bannerColor,
               shadowElevation = 6.dp,
               modifier = Modifier.fillMaxWidth(),
             ) {
@@ -401,13 +449,13 @@ private fun SiteKhataMainShell(
                 Icon(
                   imageVector = if (banner.isSuccess) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
                   contentDescription = null,
-                  tint = Color.White,
+                  tint = bannerContentColor,
                   modifier = Modifier.size(20.dp),
                 )
                 Text(
                   text = banner.message,
                   style = MaterialTheme.typography.labelLarge,
-                  color = Color.White,
+                  color = bannerContentColor,
                   modifier = Modifier.weight(1f),
                 )
               }
@@ -487,9 +535,9 @@ private fun SiteKhataBottomBar(
           },
           colors =
             NavigationBarItemDefaults.colors(
-              selectedIconColor = NavyHeader,
-              selectedTextColor = NavyHeader,
-              indicatorColor = Color(0xFFD1FAE5),
+              selectedIconColor = MaterialTheme.colorScheme.primary,
+              selectedTextColor = MaterialTheme.colorScheme.primary,
+              indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
               unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
               unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
@@ -528,9 +576,9 @@ private fun SiteKhataNavRail(
         },
         colors =
           NavigationRailItemDefaults.colors(
-            selectedIconColor = NavyHeader,
-            selectedTextColor = NavyHeader,
-            indicatorColor = Color(0xFFD1FAE5),
+            selectedIconColor = MaterialTheme.colorScheme.primary,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
           ),

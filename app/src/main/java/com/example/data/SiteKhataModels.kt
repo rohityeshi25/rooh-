@@ -100,6 +100,21 @@ data class Site(
   val iconType: String = "apartment",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
+  val isDeleted: Boolean = false,
+  val deletedAt: Long? = null,
+  val deletedBy: String? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SubSite(
+  @DocumentId val id: String = "",
+  val parentSiteId: String = "",
+  val name: String = "",
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  val isDeleted: Boolean = false,
+  val deletedAt: Long? = null,
+  val deletedBy: String? = null,
 )
 
 @Keep
@@ -117,9 +132,14 @@ data class HisabEntry(
   val paymentMode: String = "CASH",
   val hasReceipt: Boolean = false,
   val entryTimeMillis: Long = 0L,
+  val subSiteId: String? = null,
+  val subSiteName: String? = null,
   val receiptImageBase64: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
+  val isDeleted: Boolean = false,
+  val deletedAt: Long? = null,
+  val deletedBy: String? = null,
 ) {
   val baakiAmount: Long
     get() = maxOf(0L, billAmount - paidAmount)
@@ -177,6 +197,7 @@ data class PassbookEvent(
   val sortMillis: Long,
   val hasReceipt: Boolean = false,
   val receiptImageBase64: String = "",
+  val subSiteName: String? = null,
 ) {
   val hasAnyReceipt: Boolean
     get() = hasReceipt || receiptImageBase64.isNotBlank()

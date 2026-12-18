@@ -192,17 +192,20 @@ suspend fun generateAndShareHisabPdf(
 
         // Build chronological passbook rows with running baaki
         val sortedEntries = entries.sortedBy { it.entryTimeMillis }
-        val runningNet = mutableMapOf<Pair<String, String>, Long>()
+        val runningNet = mutableMapOf<Triple<String, String, String>, Long>()
         val rows = mutableListOf<PdfRow>()
 
         sortedEntries.forEach { entry ->
-          val key = entry.siteId to entry.category
+          val key = Triple(entry.siteId, entry.subSiteId.orEmpty(), entry.category)
           val prev = runningNet[key] ?: 0L
           val nextNet = prev + entry.billAmount - entry.paidAmount
           runningNet[key] = nextNet
           val baakiAfter = maxOf(0L, nextNet)
           val partySite = "${entry.party} (${entry.siteName})"
           val catShort = shortCategoryName(entry.category)
+          val subSiteLabel = entry.subSiteName ?: "Main / General"
+          val detailWithSubSite =
+            "[$subSiteLabel] ${entry.detail.ifBlank { if (baakiAfter == 0L) "Full paid" else "Naya bill" }}"
 
           if (entry.entryType == "BILL") {
             val typeStr =
@@ -217,7 +220,7 @@ suspend fun generateAndShareHisabPdf(
               PdfRow(
                 sortMillis = entry.entryTimeMillis,
                 partyAndSite = partySite,
-                detail = entry.detail.ifBlank { if (typeStr == "PAID") "Full Paid Bill" else "Naya Bill" },
+                detail = detailWithSubSite,
                 categoryShort = catShort,
                 modeShort = modeStr,
                 billAmt = entry.billAmount,
@@ -231,7 +234,7 @@ suspend fun generateAndShareHisabPdf(
               PdfRow(
                 sortMillis = entry.entryTimeMillis,
                 partyAndSite = partySite,
-                detail = entry.detail.ifBlank { if (baakiAfter == 0L) "Direct payment" else "Baaki payment" },
+                detail = "[$subSiteLabel] ${entry.detail.ifBlank { if (baakiAfter == 0L) "Direct payment" else "Baaki payment" }}",
                 categoryShort = catShort,
                 modeShort = shortPaymentModePdf(entry.paymentMode),
                 billAmt = 0L,

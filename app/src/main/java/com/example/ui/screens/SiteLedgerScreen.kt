@@ -48,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +73,7 @@ import com.example.R
 import com.example.data.CategorySummary
 import com.example.data.HisabEntry
 import com.example.data.Site
+import com.example.data.SubSite
 import com.example.data.formatInr
 import com.example.data.formatPaymentMode
 import com.example.ui.components.EditEntryBottomSheet
@@ -83,9 +85,6 @@ import com.example.ui.components.SiteChipPill
 import com.example.ui.components.SiteKhataHeaderLogoBox
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.ZoomableReceiptDialog
-import com.example.ui.theme.EmeraldSaveBanner
-import com.example.ui.theme.NavyHeader
-import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
 import com.example.util.decodeBase64ToBitmap
@@ -99,6 +98,10 @@ import com.example.viewmodel.SiteKhataUiState
 fun SiteLedgerScreen(
   uiState: SiteKhataUiState,
   onSwitchSiteClick: () -> Unit,
+  onSelectSubSite: (String?) -> Unit,
+  onAddSubSite: (String) -> Unit,
+  onDeleteSite: (String) -> Unit,
+  onDeleteSubSite: (String) -> Unit,
   onAddEntryClick: (preselectedCategory: String?) -> Unit,
   onSelectTab: (LedgerTab) -> Unit,
   onSelectCategoryFilter: (CategoryFilter) -> Unit,
@@ -111,6 +114,8 @@ fun SiteLedgerScreen(
     amount: Long,
     paymentMode: String,
     receiptBase64: String,
+    subSiteId: String?,
+    subSiteName: String?,
   ) -> Unit,
   onEditEntry: (
     existing: HisabEntry,
@@ -135,6 +140,10 @@ fun SiteLedgerScreen(
   var entryToDelete by remember { mutableStateOf<HisabEntry?>(null) }
   var viewingReceiptBase64 by remember { mutableStateOf<String?>(null) }
   var zoomableBitmap by remember { mutableStateOf<Bitmap?>(null) }
+  var showCreateSubSiteDialog by remember { mutableStateOf(false) }
+  var subSiteName by remember { mutableStateOf("") }
+  var showDeleteSiteDialog by remember { mutableStateOf(false) }
+  var subSiteToDelete by remember { mutableStateOf<SubSite?>(null) }
 
   LaunchedEffect(viewingReceiptBase64) {
     if (!viewingReceiptBase64.isNullOrBlank()) {
@@ -147,7 +156,7 @@ fun SiteLedgerScreen(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
   ) {
     Surface(
-      color = NavyHeader,
+      color = MaterialTheme.colorScheme.primaryContainer,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(
@@ -171,13 +180,13 @@ fun SiteLedgerScreen(
             Text(
               text = stringResource(R.string.app_name),
               style = MaterialTheme.typography.titleMedium,
-              color = NavyHeaderOn,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
               maxLines = 1,
             )
             Text(
               text = stringResource(R.string.app_tagline_ledger),
               style = MaterialTheme.typography.labelSmall,
-              color = Color.White.copy(alpha = 0.78f),
+              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
               maxLines = 1,
             )
           }
@@ -193,6 +202,13 @@ fun SiteLedgerScreen(
             onClick = onSwitchSiteClick,
             onDarkHeader = true,
             testTag = "ledger_site_chip",
+          )
+          HeaderIconButton(
+            icon = Icons.Outlined.DeleteOutline,
+            contentDescription = "Move site to Recycle Bin",
+            onClick = { showDeleteSiteDialog = true },
+            onDarkHeader = true,
+            testTag = "delete_site_button",
           )
           HeaderIconButton(
             icon = Icons.Outlined.Tune,
@@ -214,6 +230,47 @@ fun SiteLedgerScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
+        item(key = "sub_site_filters") {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            FilterPillChip(
+              label = "All",
+              selected = uiState.selectedSubSiteId == null,
+              onClick = { onSelectSubSite(null) },
+              testTag = "sub_site_all",
+            )
+            uiState.activeSiteSubSites.forEach { subSite ->
+              FilterPillChip(
+                label = subSite.name,
+                selected = uiState.selectedSubSiteId == subSite.id,
+                onClick = { onSelectSubSite(subSite.id) },
+                testTag = "sub_site_${subSite.id}",
+              )
+              if (uiState.selectedSubSiteId == subSite.id) {
+                IconButton(
+                  onClick = { subSiteToDelete = subSite },
+                  modifier = Modifier.size(36.dp).testTag("delete_sub_site_${subSite.id}"),
+                ) {
+                  Icon(
+                    Icons.Outlined.DeleteOutline,
+                    contentDescription = "Move ${subSite.name} to Recycle Bin",
+                    tint = MaterialTheme.colorScheme.error,
+                  )
+                }
+              }
+            }
+            FilterPillChip(
+              label = "+ Add Sub-Site",
+              selected = false,
+              onClick = { showCreateSubSiteDialog = true },
+              testTag = "add_sub_site",
+            )
+          }
+        }
+
         item(key = "ledger_hero") {
           SiteHeroSummaryCard(
             baaki = uiState.activeSiteBaaki,
@@ -339,6 +396,7 @@ fun SiteLedgerScreen(
             ) { entry ->
               DailyEntryCard(
                 entry = entry,
+                showSubSiteBadge = uiState.selectedSubSiteId == null,
                 onOpenDetail = { selectedDetailEntry = entry },
                 onEditClick = { entryToEdit = entry },
                 onDeleteClick = { entryToDelete = entry },
@@ -384,7 +442,17 @@ fun SiteLedgerScreen(
       isSubmitting = uiState.isSubmitting,
       onDismiss = { payingCategory = null },
       onConfirmPayment = { amount, party, note, mode, receiptBase64 ->
-        onRecordPayment(activeSite, catForPayment.categoryName, party, note, amount, mode, receiptBase64)
+        onRecordPayment(
+          activeSite,
+          catForPayment.categoryName,
+          party,
+          note,
+          amount,
+          mode,
+          receiptBase64,
+          uiState.selectedSubSiteId,
+          uiState.activeSubSite?.name,
+        )
         payingCategory = null
       },
     )
@@ -514,7 +582,7 @@ fun SiteLedgerScreen(
       text = {
         val amt = if (pendingDelete.entryType == "BILL") pendingDelete.billAmount else pendingDelete.paidAmount
         Text(
-          text = "${pendingDelete.category} (${pendingDelete.party}) - ${formatInr(amt)} ko hisab se hatayein?",
+          text = "${pendingDelete.category} (${pendingDelete.party}) - ${formatInr(amt)} ko Recycle Bin mein bhejein? You can restore it later from Settings > Recycle Bin.",
           style = MaterialTheme.typography.bodyMedium,
         )
       },
@@ -526,11 +594,94 @@ fun SiteLedgerScreen(
           },
           modifier = Modifier.testTag("confirm_delete_entry_button"),
         ) {
-          Text("Delete", color = MaterialTheme.colorScheme.error)
+          Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error)
         }
       },
       dismissButton = {
         TextButton(onClick = { entryToDelete = null }) {
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
+    )
+  }
+
+  if (showDeleteSiteDialog && activeSite != null) {
+    AlertDialog(
+      onDismissRequest = { showDeleteSiteDialog = false },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      title = { Text("Move site to Recycle Bin?") },
+      text = {
+        Text("Move \"${activeSite.name}\" to Recycle Bin? You can restore it later from Settings > Recycle Bin.")
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDeleteSite(activeSite.id)
+            showDeleteSiteDialog = false
+          },
+        ) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error) }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeleteSiteDialog = false }) {
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
+    )
+  }
+
+  val deletingSubSite = subSiteToDelete
+  if (deletingSubSite != null) {
+    AlertDialog(
+      onDismissRequest = { subSiteToDelete = null },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      title = { Text("Move sub-site to Recycle Bin?") },
+      text = {
+        Text("Move \"${deletingSubSite.name}\" to Recycle Bin? You can restore it later from Settings > Recycle Bin.")
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDeleteSubSite(deletingSubSite.id)
+            onSelectSubSite(null)
+            subSiteToDelete = null
+          },
+        ) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error) }
+      },
+      dismissButton = {
+        TextButton(onClick = { subSiteToDelete = null }) {
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
+    )
+  }
+
+  if (showCreateSubSiteDialog) {
+    AlertDialog(
+      onDismissRequest = { showCreateSubSiteDialog = false },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      title = { Text("Add Sub-Site") },
+      text = {
+        OutlinedTextField(
+          value = subSiteName,
+          onValueChange = { subSiteName = it.take(80) },
+          label = { Text("Sub-Site name") },
+          singleLine = true,
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            if (subSiteName.isNotBlank()) {
+              onAddSubSite(subSiteName.trim())
+              subSiteName = ""
+              showCreateSubSiteDialog = false
+            }
+          },
+          enabled = subSiteName.isNotBlank(),
+        ) { Text("Create") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCreateSubSiteDialog = false }) {
           Text(stringResource(R.string.action_cancel))
         }
       },
@@ -573,7 +724,7 @@ private fun SiteHeroSummaryCard(
           Text(
             text = formatInr(baaki),
             style = SiteKhataMonoStyles.displayMobile,
-            color = NavyHeader,
+            color = MaterialTheme.colorScheme.primary,
           )
         }
         StatusBadge(
@@ -619,7 +770,7 @@ private fun SiteHeroSummaryCard(
           Text(
             text = formatInr(totalPaid),
             style = SiteKhataMonoStyles.monoMd,
-            color = ext.success,
+            color = ext.cashOut,
           )
         }
       }
@@ -630,8 +781,8 @@ private fun SiteHeroSummaryCard(
         shape = RoundedCornerShape(10.dp),
         colors =
           ButtonDefaults.buttonColors(
-            containerColor = EmeraldSaveBanner,
-            contentColor = Color.White,
+            containerColor = MaterialTheme.extendedColors.success,
+            contentColor = MaterialTheme.extendedColors.onSuccess,
           ),
         modifier =
           Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ledger_add_site_entry_button"),
@@ -696,7 +847,7 @@ private fun LedgerTabButton(
     onClick = onClick,
     shape = RoundedCornerShape(8.dp),
     color =
-      if (selected) NavyHeader
+      if (selected) MaterialTheme.colorScheme.primary
       else MaterialTheme.colorScheme.surfaceContainer,
     shadowElevation = if (selected) 1.dp else 0.dp,
     modifier = modifier.heightIn(min = 40.dp).testTag(testTag),
@@ -706,7 +857,7 @@ private fun LedgerTabButton(
         text = label,
         style = MaterialTheme.typography.labelLarge,
         color =
-          if (selected) Color.White
+          if (selected) MaterialTheme.colorScheme.onPrimary
           else MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
@@ -804,7 +955,7 @@ private fun CategoryLedgerCard(
                 .clip(CircleShape)
                 .background(
                   if (category.baaki == 0L) MaterialTheme.extendedColors.success
-                  else NavyHeader
+                  else MaterialTheme.colorScheme.primary
                 ),
           )
         }
@@ -838,8 +989,8 @@ private fun CategoryLedgerCard(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = EmeraldSaveBanner,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.extendedColors.success,
+                contentColor = MaterialTheme.extendedColors.onSuccess,
               ),
             modifier =
               Modifier.heightIn(min = 40.dp).testTag("pay_baaki_button_${category.categoryName}"),
@@ -864,6 +1015,7 @@ private fun CategoryLedgerCard(
 @Composable
 private fun DailyEntryCard(
   entry: HisabEntry,
+  showSubSiteBadge: Boolean,
   onOpenDetail: () -> Unit,
   onEditClick: () -> Unit,
   onDeleteClick: () -> Unit,
@@ -906,6 +1058,17 @@ private fun DailyEntryCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
           )
+          if (showSubSiteBadge) {
+            Text(
+              text = entry.subSiteName ?: "Main / General",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.padding(top = 4.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+          }
         }
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -922,7 +1085,7 @@ private fun DailyEntryCard(
           Icon(
             imageVector = Icons.Outlined.Edit,
             contentDescription = "Edit Entry",
-            tint = NavyHeader,
+            tint = MaterialTheme.colorScheme.primary,
             modifier =
               Modifier.size(30.dp)
                 .clip(CircleShape)
@@ -992,7 +1155,7 @@ private fun DailyEntryCard(
           Text(
             text = formatInr(entry.paidAmount),
             style = SiteKhataMonoStyles.monoSm,
-            color = ext.success,
+            color = ext.cashOut,
           )
         }
         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {

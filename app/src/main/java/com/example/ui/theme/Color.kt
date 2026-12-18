@@ -92,6 +92,8 @@ data class SiteKhataExtendedColors(
   val onSuccess: Color,
   val successContainer: Color,
   val onSuccessContainer: Color,
+  val cashIn: Color,
+  val cashOut: Color,
 )
 
 val LightExtendedColors =
@@ -104,6 +106,8 @@ val LightExtendedColors =
     onSuccess = Color(0xFFFFFFFF),
     successContainer = Color(0xFFD1FAE5),
     onSuccessContainer = Color(0xFF065F46),
+    cashIn = Color(0xFF15803D),
+    cashOut = Color(0xFFB91C1C),
   )
 
 val DarkExtendedColors =
@@ -116,6 +120,8 @@ val DarkExtendedColors =
     onSuccess = Color(0xFF022C22),
     successContainer = Color(0xFF065F46),
     onSuccessContainer = Color(0xFFD1FAE5),
+    cashIn = Color(0xFF4ADE80),
+    cashOut = Color(0xFFF87171),
   )
 
 val LocalSiteKhataColors = staticCompositionLocalOf { LightExtendedColors }

@@ -112,10 +112,6 @@ import com.example.data.formatFullDateTime
 import com.example.data.formatInr
 import com.example.data.formatPaymentMode
 import com.example.data.normalizePaymentMode
-import com.example.ui.theme.EmeraldSaveBanner
-import com.example.ui.theme.NavyHeader
-import com.example.ui.theme.NavyHeaderOn
-import com.example.ui.theme.NavyHeaderSurface
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
 import com.example.util.compressUriToBase64
@@ -141,13 +137,13 @@ fun SiteKhataHeaderLogoBox(
       modifier
         .size(38.dp)
         .clip(RoundedCornerShape(10.dp))
-        .background(EmeraldSaveBanner),
+        .background(MaterialTheme.extendedColors.success),
     contentAlignment = Alignment.Center,
   ) {
     Icon(
       imageVector = icon,
       contentDescription = contentDescription,
-      tint = Color.White,
+      tint = MaterialTheme.extendedColors.onSuccess,
       modifier = Modifier.size(20.dp),
     )
   }
@@ -162,12 +158,12 @@ fun SiteChipPill(
   onDarkHeader: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
-  val bg = if (onDarkHeader) NavyHeaderSurface else MaterialTheme.colorScheme.surfaceContainerLow
+  val bg = if (onDarkHeader) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
   val borderCol =
-    if (onDarkHeader) Color.White.copy(alpha = 0.22f)
+    if (onDarkHeader) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.22f)
     else MaterialTheme.colorScheme.outlineVariant
-  val textCol = if (onDarkHeader) NavyHeaderOn else MaterialTheme.colorScheme.onSurface
-  val iconTint = if (onDarkHeader) Color(0xFF6EE7B7) else MaterialTheme.colorScheme.primary
+  val textCol = if (onDarkHeader) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+  val iconTint = if (onDarkHeader) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
 
   Surface(
     onClick = onClick,
@@ -208,11 +204,11 @@ fun HeaderIconButton(
   onDarkHeader: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
-  val bg = if (onDarkHeader) NavyHeaderSurface else MaterialTheme.colorScheme.surfaceContainerLowest
+  val bg = if (onDarkHeader) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
   val borderCol =
-    if (onDarkHeader) Color.White.copy(alpha = 0.22f)
+    if (onDarkHeader) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.22f)
     else MaterialTheme.colorScheme.outlineVariant
-  val tint = if (onDarkHeader) NavyHeaderOn else MaterialTheme.colorScheme.onSurface
+  val tint = if (onDarkHeader) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
 
   Box(
     modifier =
@@ -285,10 +281,10 @@ fun FilterPillChip(
   modifier: Modifier = Modifier,
 ) {
   val containerColor =
-    if (selected) NavyHeader
+    if (selected) MaterialTheme.colorScheme.primary
     else MaterialTheme.colorScheme.surfaceContainerLowest
   val contentColor =
-    if (selected) Color.White
+    if (selected) MaterialTheme.colorScheme.onPrimary
     else MaterialTheme.colorScheme.onSurfaceVariant
   val border =
     if (selected) null
@@ -340,7 +336,7 @@ fun PaymentModeSelectorRow(
           onClick = { onSelectMode(code) },
           shape = CircleShape,
           color =
-            if (selected) EmeraldSaveBanner
+            if (selected) MaterialTheme.extendedColors.success
             else MaterialTheme.colorScheme.surfaceContainerLow,
           border =
             if (selected) null
@@ -350,7 +346,7 @@ fun PaymentModeSelectorRow(
           Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+            color = if (selected) MaterialTheme.extendedColors.onSuccess else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -601,7 +597,7 @@ fun EntryDetailBottomSheet(
           Column(modifier = Modifier.weight(1f)) {
             Text("Kitna Diya", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
-            Text(formatInr(entry.paidAmount), style = SiteKhataMonoStyles.monoMd, color = ext.success)
+            Text(formatInr(entry.paidAmount), style = SiteKhataMonoStyles.monoMd, color = ext.cashOut)
           }
           VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.fillMaxHeight().padding(horizontal = 8.dp))
           Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
@@ -658,7 +654,7 @@ fun EntryDetailBottomSheet(
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
                 contentAlignment = Alignment.Center,
               ) {
-                CircularProgressIndicator(modifier = Modifier.size(28.dp), color = NavyHeader)
+                CircularProgressIndicator(modifier = Modifier.size(28.dp), color = MaterialTheme.colorScheme.primary)
               }
             }
             receiptBmp != null -> {
@@ -717,7 +713,10 @@ fun EntryDetailBottomSheet(
         Button(
           onClick = onEditClick,
           shape = RoundedCornerShape(10.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = NavyHeader, contentColor = Color.White),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          ),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         ) {
           Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -850,7 +849,7 @@ fun CreateSiteBottomSheet(
               onClick = { selectedIcon = key },
               shape = CircleShape,
               color =
-                if (selected) NavyHeader
+                if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.surfaceContainerLow,
               border =
                 if (selected) null
@@ -865,13 +864,13 @@ fun CreateSiteBottomSheet(
                 Icon(
                   imageVector = siteIconVector(key),
                   contentDescription = null,
-                  tint = if (selected) Color.White else NavyHeader,
+                  tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                   modifier = Modifier.size(16.dp),
                 )
                 Text(
                   text = label,
                   style = MaterialTheme.typography.labelSmall,
-                  color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                  color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                   maxLines = 1,
                   softWrap = false,
                 )
@@ -904,15 +903,15 @@ fun CreateSiteBottomSheet(
         shape = RoundedCornerShape(10.dp),
         colors =
           ButtonDefaults.buttonColors(
-            containerColor = EmeraldSaveBanner,
-            contentColor = Color.White,
+            containerColor = MaterialTheme.extendedColors.success,
+            contentColor = MaterialTheme.extendedColors.onSuccess,
           ),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_new_site_button"),
       ) {
         if (isSubmitting) {
           CircularProgressIndicator(
             modifier = Modifier.size(18.dp),
-            color = Color.White,
+            color = MaterialTheme.extendedColors.onSuccess,
             strokeWidth = 2.dp,
           )
         } else {
@@ -987,7 +986,7 @@ fun SitePickerBottomSheet(
           border =
             BorderStroke(
               1.dp,
-              if (isSelected) NavyHeader
+              if (isSelected) MaterialTheme.colorScheme.primary
               else MaterialTheme.colorScheme.outlineVariant,
             ),
           modifier = Modifier.fillMaxWidth().testTag("picker_site_all"),
@@ -1004,7 +1003,7 @@ fun SitePickerBottomSheet(
               Icon(
                 imageVector = Icons.Outlined.Construction,
                 contentDescription = null,
-                tint = NavyHeader,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
               )
               Text(
@@ -1017,7 +1016,7 @@ fun SitePickerBottomSheet(
               Icon(
                 imageVector = Icons.Outlined.Check,
                 contentDescription = null,
-                tint = EmeraldSaveBanner,
+                tint = MaterialTheme.extendedColors.success,
               )
             }
           }
@@ -1038,7 +1037,7 @@ fun SitePickerBottomSheet(
           border =
             BorderStroke(
               1.dp,
-              if (isSelected) NavyHeader
+              if (isSelected) MaterialTheme.colorScheme.primary
               else MaterialTheme.colorScheme.outlineVariant,
             ),
           modifier = Modifier.fillMaxWidth().testTag("picker_site_${site.id}"),
@@ -1055,7 +1054,7 @@ fun SitePickerBottomSheet(
               Icon(
                 imageVector = siteIconVector(site.iconType),
                 contentDescription = null,
-                tint = NavyHeader,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
               )
               Column {
@@ -1077,7 +1076,7 @@ fun SitePickerBottomSheet(
               Icon(
                 imageVector = Icons.Outlined.Check,
                 contentDescription = null,
-                tint = EmeraldSaveBanner,
+                tint = MaterialTheme.extendedColors.success,
               )
             }
           }
@@ -1092,20 +1091,20 @@ fun SitePickerBottomSheet(
           onCreateNewSiteClick()
         },
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, NavyHeader),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("picker_add_new_site"),
       ) {
         Icon(
           imageVector = Icons.Outlined.AddBusiness,
           contentDescription = null,
-          tint = NavyHeader,
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
         Text(
           text = stringResource(R.string.action_new_site),
           style = MaterialTheme.typography.labelLarge,
-          color = NavyHeader,
+          color = MaterialTheme.colorScheme.primary,
         )
       }
     }
@@ -1387,15 +1386,15 @@ fun PayBaakiBottomSheet(
         contentPadding = PaddingValues(vertical = 12.dp),
         colors =
           ButtonDefaults.buttonColors(
-            containerColor = EmeraldSaveBanner,
-            contentColor = Color.White,
+            containerColor = MaterialTheme.extendedColors.success,
+            contentColor = MaterialTheme.extendedColors.onSuccess,
           ),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("confirm_pay_button"),
       ) {
         if (isSubmitting) {
           CircularProgressIndicator(
             modifier = Modifier.size(18.dp),
-            color = Color.White,
+            color = MaterialTheme.extendedColors.onSuccess,
             strokeWidth = 2.dp,
           )
         } else {
@@ -1706,13 +1705,13 @@ fun EditEntryBottomSheet(
         shape = RoundedCornerShape(10.dp),
         colors =
           ButtonDefaults.buttonColors(
-            containerColor = EmeraldSaveBanner,
-            contentColor = Color.White,
+            containerColor = MaterialTheme.extendedColors.success,
+            contentColor = MaterialTheme.extendedColors.onSuccess,
           ),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
       ) {
         if (isSubmitting) {
-          CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+          CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.extendedColors.onSuccess, strokeWidth = 2.dp)
         } else {
           Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
@@ -1726,12 +1725,12 @@ fun EditEntryBottomSheet(
 @Composable
 fun siteKhataTextFieldColors() =
   OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = NavyHeader,
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
     unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
     focusedTextColor = MaterialTheme.colorScheme.onSurface,
     unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-    focusedLabelColor = NavyHeader,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
     unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
   )

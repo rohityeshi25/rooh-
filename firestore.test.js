@@ -206,6 +206,74 @@ test("Authenticated owner can create atomic batch of profile + sites + bill/paym
   );
 });
 
+test("Sub-sites and soft deletes preserve legacy entries without deletion fields", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = pastDate(5000);
+  const siteRef = aliceDb.doc(`users/${ALICE_UID}/sites/site_bjb`);
+  const legacyEntryRef = aliceDb.doc(`users/${ALICE_UID}/entries/legacy_entry`);
+
+  await assertSucceeds(siteRef.set({
+    name: "BJB Site",
+    shortCode: "BJB",
+    iconType: "apartment",
+    createdAt: created,
+    updatedAt: created,
+  }));
+  await assertSucceeds(legacyEntryRef.set({
+    siteId: "site_bjb",
+    siteName: "BJB",
+    category: "Cement",
+    party: "Supplier",
+    detail: "",
+    entryType: "BILL",
+    billAmount: 1000,
+    paidAmount: 0,
+    entryTimeMillis: Date.now() - 86400000,
+    createdAt: created,
+    updatedAt: created,
+  }));
+
+  const subSiteRef = aliceDb.doc(`users/${ALICE_UID}/sub_sites/sub_floor_1`);
+  await assertSucceeds(subSiteRef.set({
+    parentSiteId: "site_bjb",
+    name: "Floor 1",
+    createdAt: created,
+  }));
+  const subSiteEntryRef = aliceDb.doc(`users/${ALICE_UID}/entries/sub_site_entry`);
+  await assertSucceeds(subSiteEntryRef.set({
+    siteId: "site_bjb",
+    siteName: "BJB",
+    subSiteId: "sub_floor_1",
+    subSiteName: "Floor 1",
+    category: "Cement",
+    party: "Supplier",
+    detail: "Backdated delivery",
+    entryType: "BILL",
+    billAmount: 2000,
+    paidAmount: 0,
+    entryTimeMillis: Date.now() - 86400000,
+    createdAt: created,
+    updatedAt: created,
+  }));
+
+  await assertSucceeds(siteRef.update({
+    isDeleted: true,
+    deletedAt: Date.now(),
+    deletedBy: ALICE_UID,
+  }));
+  await assertSucceeds(subSiteRef.update({
+    isDeleted: true,
+    deletedAt: Date.now(),
+    deletedBy: ALICE_UID,
+  }));
+  await assertSucceeds(subSiteEntryRef.update({
+    isDeleted: true,
+    deletedAt: Date.now(),
+    deletedBy: ALICE_UID,
+  }));
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/entries`).get());
+});
+
 test("Cross-user isolation blocks Bob from reading or modifying Alice's sites or entries", async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const adminDb = context.firestore();

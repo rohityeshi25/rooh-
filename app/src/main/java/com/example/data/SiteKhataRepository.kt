@@ -9,6 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.snapshots
 import java.util.Calendar
 import kotlinx.coroutines.CancellationException
@@ -51,6 +52,34 @@ class SiteKhataRepository(
         .map { snapshot ->
           snapshot
             .toObjects(Site::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .sortedBy { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+        }
+        .catch { error ->
+          val firestoreError =
+            generateSequence(error) { it.cause }
+              .filterIsInstance<FirebaseFirestoreException>()
+              .firstOrNull()
+          if (firestoreError == null && error is CancellationException) throw error
+          val exceptionToLog = firestoreError ?: (error as? Exception)
+          if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+          }
+          throw error
+        }
+    )
+  }
+
+  fun observeSubSites(userId: String): Flow<List<SubSite>> = flow {
+    val uid = verifyMatchingUser(userId)
+    val path = "users/$uid/sub_sites"
+    emitAll(
+      db.collection("users")
+        .document(uid)
+        .collection("sub_sites")
+        .snapshots()
+        .map { snapshot ->
+          snapshot
+            .toObjects(SubSite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             .sortedBy { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
         }
         .catch { error ->
@@ -240,6 +269,41 @@ class SiteKhataRepository(
     }
   }
 
+  suspend fun createSubSite(
+    userId: String,
+    parentSiteId: String,
+    name: String,
+  ): Result<String> {
+    var docPath = "users/$userId/sub_sites"
+    return try {
+      val uid = verifyMatchingUser(userId)
+      val cleanName = name.trim().take(80)
+      require(parentSiteId.isNotBlank()) { "Please select a valid main site." }
+      require(cleanName.isNotEmpty()) { "Sub-site name cannot be empty." }
+      val userRef = db.collection("users").document(uid)
+      val parentRef = userRef.collection("sites").document(parentSiteId)
+      val parentSnapshot = parentRef.get().await()
+      require(parentSnapshot.exists() && parentSnapshot.getBoolean("isDeleted") != true) {
+        "Main site no longer exists."
+      }
+      val subSiteRef = userRef.collection("sub_sites").document()
+      docPath = subSiteRef.path
+      subSiteRef.set(
+        mapOf(
+          "parentSiteId" to parentSiteId,
+          "name" to cleanName,
+          "createdAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(subSiteRef.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, docPath)
+      Result.failure(e)
+    }
+  }
+
   suspend fun addBillEntry(
     userId: String,
     siteId: String,
@@ -251,6 +315,9 @@ class SiteKhataRepository(
     paidAmount: Long,
     paymentMode: String = "CASH",
     receiptImageBase64: String = "",
+    entryTimeMillis: Long = System.currentTimeMillis(),
+    subSiteId: String? = null,
+    subSiteName: String? = null,
   ): Result<Unit> {
     var docPath = "users/$userId/entries"
     return try {
@@ -264,11 +331,26 @@ class SiteKhataRepository(
       val boundedBill = billAmount.coerceIn(0L, 1_000_000_000L)
       val boundedPaid = paidAmount.coerceIn(0L, boundedBill)
       val hasReceipt = receiptImageBase64.isNotBlank()
+      require(entryTimeMillis > 0L && entryTimeMillis <= System.currentTimeMillis()) {
+        "Entry date must not be in the future."
+      }
+      val cleanSubSiteId = subSiteId?.trim()?.takeIf { it.isNotEmpty() }
+      val cleanSubSiteName = subSiteName?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
 
       require(cleanSiteId.isNotEmpty()) { "Please select a valid site." }
       require(cleanSiteName.isNotEmpty()) { "Site name is required." }
       require(cleanCategory.isNotEmpty()) { "Material or work category is required." }
       require(boundedBill > 0L) { "Total Bill must be greater than \u20B90." }
+      if (cleanSubSiteId != null) {
+        val subSite = userRefFor(uid).collection("sub_sites").document(cleanSubSiteId).get().await()
+        require(
+          subSite.exists() &&
+            subSite.getString("parentSiteId") == cleanSiteId &&
+            subSite.getBoolean("isDeleted") != true
+        ) {
+          "Selected sub-site does not belong to this site."
+        }
+      }
 
       val userRef = db.collection("users").document(uid)
       val entryRef = userRef.collection("entries").document()
@@ -286,7 +368,9 @@ class SiteKhataRepository(
           "paidAmount" to boundedPaid,
           "paymentMode" to cleanMode,
           "hasReceipt" to hasReceipt,
-          "entryTimeMillis" to System.currentTimeMillis(),
+          "entryTimeMillis" to entryTimeMillis,
+          "subSiteId" to cleanSubSiteId,
+          "subSiteName" to cleanSubSiteName,
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -325,6 +409,8 @@ class SiteKhataRepository(
     paidAmount: Long,
     paymentMode: String = "CASH",
     receiptImageBase64: String = "",
+    subSiteId: String? = null,
+    subSiteName: String? = null,
   ): Result<Unit> {
     var docPath = "users/$userId/entries"
     return try {
@@ -337,9 +423,21 @@ class SiteKhataRepository(
       val cleanMode = normalizePaymentMode(paymentMode)
       val boundedPaid = paidAmount.coerceIn(0L, 1_000_000_000L)
       val hasReceipt = receiptImageBase64.isNotBlank()
+      val cleanSubSiteId = subSiteId?.trim()?.takeIf { it.isNotEmpty() }
+      val cleanSubSiteName = subSiteName?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
 
       require(cleanSiteId.isNotEmpty()) { "Please select a valid site." }
       require(boundedPaid > 0L) { "Payment amount must be greater than \u20B90." }
+      if (cleanSubSiteId != null) {
+        val subSite = userRefFor(uid).collection("sub_sites").document(cleanSubSiteId).get().await()
+        require(
+          subSite.exists() &&
+            subSite.getString("parentSiteId") == cleanSiteId &&
+            subSite.getBoolean("isDeleted") != true
+        ) {
+          "Selected sub-site does not belong to this site."
+        }
+      }
 
       val userRef = db.collection("users").document(uid)
       val entryRef = userRef.collection("entries").document()
@@ -358,6 +456,8 @@ class SiteKhataRepository(
           "paymentMode" to cleanMode,
           "hasReceipt" to hasReceipt,
           "entryTimeMillis" to System.currentTimeMillis(),
+          "subSiteId" to cleanSubSiteId,
+          "subSiteName" to cleanSubSiteName,
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -526,5 +626,135 @@ class SiteKhataRepository(
       handleFirestoreError(e, OperationType.DELETE, docPath)
       Result.failure(e)
     }
+
+    suspend fun setSiteDeleted(userId: String, siteId: String, deleted: Boolean): Result<Unit> =
+      updateDeletedFields(userId, "sites", siteId, deleted)
+
+    suspend fun setSubSiteDeleted(userId: String, subSiteId: String, deleted: Boolean): Result<Unit> =
+      updateDeletedFields(userId, "sub_sites", subSiteId, deleted)
+
+    suspend fun setEntryDeleted(userId: String, entryId: String, deleted: Boolean): Result<Unit> =
+      updateDeletedFields(userId, "entries", entryId, deleted)
+
+    private suspend fun updateDeletedFields(
+      userId: String,
+      collection: String,
+      documentId: String,
+      deleted: Boolean,
+    ): Result<Unit> {
+      val docPath = "users/$userId/$collection/$documentId"
+      return try {
+        val uid = verifyMatchingUser(userId)
+        require(documentId.isNotBlank()) { "Document ID must not be blank." }
+        val ref = db.collection("users").document(uid).collection(collection).document(documentId)
+        val fields =
+          if (deleted) {
+            mapOf(
+              "isDeleted" to true,
+              "deletedAt" to System.currentTimeMillis(),
+              "deletedBy" to uid,
+            )
+          } else {
+            mapOf(
+              "isDeleted" to false,
+              "deletedAt" to null,
+              "deletedBy" to null,
+            )
+          }
+        ref.update(fields).await()
+        Result.success(Unit)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, docPath)
+        Result.failure(e)
+      }
+    }
+
+    suspend fun permanentlyDeleteSite(userId: String, siteId: String): Result<Unit> {
+      val docPath = "users/$userId/sites/$siteId"
+      return try {
+        val uid = verifyMatchingUser(userId)
+        require(siteId.isNotBlank()) { "Site ID must not be blank." }
+        val userRef = db.collection("users").document(uid)
+        val siteRef = userRef.collection("sites").document(siteId)
+        require(siteRef.get().await().getBoolean("isDeleted") == true) {
+          "Only deleted sites can be permanently removed."
+        }
+        val subSites = userRef.collection("sub_sites").whereEqualTo("parentSiteId", siteId).get().await()
+        val entries = userRef.collection("entries").whereEqualTo("siteId", siteId).get().await()
+        val refs = mutableListOf<DocumentReference>()
+        subSites.documents.forEach { refs.add(it.reference) }
+        entries.documents.forEach { entry ->
+          refs.add(entry.reference)
+          refs.add(userRef.collection("receipts").document(entry.id))
+        }
+        refs.add(siteRef)
+        commitDeletes(refs)
+        Result.success(Unit)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+      }
+    }
+
+    suspend fun permanentlyDeleteSubSite(userId: String, subSiteId: String): Result<Unit> {
+      val docPath = "users/$userId/sub_sites/$subSiteId"
+      return try {
+        val uid = verifyMatchingUser(userId)
+        require(subSiteId.isNotBlank()) { "Sub-site ID must not be blank." }
+        val userRef = db.collection("users").document(uid)
+        val subSiteRef = userRef.collection("sub_sites").document(subSiteId)
+        require(subSiteRef.get().await().getBoolean("isDeleted") == true) {
+          "Only deleted sub-sites can be permanently removed."
+        }
+        val entries = userRef.collection("entries").whereEqualTo("subSiteId", subSiteId).get().await()
+        val refs = mutableListOf<DocumentReference>()
+        entries.documents.forEach { entry ->
+          refs.add(entry.reference)
+          refs.add(userRef.collection("receipts").document(entry.id))
+        }
+        refs.add(subSiteRef)
+        commitDeletes(refs)
+        Result.success(Unit)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+      }
+    }
+
+    suspend fun permanentlyDeleteEntry(userId: String, entryId: String): Result<Unit> {
+      val docPath = "users/$userId/entries/$entryId"
+      return try {
+        val uid = verifyMatchingUser(userId)
+        require(entryId.isNotBlank()) { "Entry ID must not be blank." }
+        val userRef = db.collection("users").document(uid)
+        val entryRef = userRef.collection("entries").document(entryId)
+        require(entryRef.get().await().getBoolean("isDeleted") == true) {
+          "Only deleted entries can be permanently removed."
+        }
+        commitDeletes(listOf(entryRef, userRef.collection("receipts").document(entryId)))
+        Result.success(Unit)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+      }
+    }
+
+    private suspend fun commitDeletes(refs: List<DocumentReference>) {
+      refs.distinctBy { it.path }.chunked(450).forEach { chunk ->
+        val batch = db.batch()
+        chunk.forEach(batch::delete)
+        batch.commit().await()
+      }
+    }
+
+    private fun userRefFor(uid: String) = db.collection("users").document(uid)
   }
 }

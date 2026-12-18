@@ -83,9 +83,6 @@ import com.example.ui.components.SiteChipPill
 import com.example.ui.components.SiteKhataHeaderLogoBox
 import com.example.ui.components.ZoomableReceiptDialog
 import com.example.ui.components.siteKhataTextFieldColors
-import com.example.ui.theme.EmeraldSaveBanner
-import com.example.ui.theme.NavyHeader
-import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
 import com.example.util.decodeBase64ToBitmap
@@ -153,9 +150,13 @@ fun FullHisabHistoryScreen(
   }
 
   val siteChipLabel =
-    uiState.historyActiveSite?.let { "Site: ${it.shortCode}" } ?: "All Sites"
+    uiState.historyActiveSite?.let {
+      val subSite = uiState.historySubSiteName?.let { name -> " · $name" }.orEmpty()
+      "Site: ${it.shortCode}$subSite"
+    } ?: "All Sites"
   val siteReportName =
-    uiState.historyActiveSite?.name ?: "All Sites (Sabhi Sites)"
+    (uiState.historyActiveSite?.name ?: "All Sites (Sabhi Sites)") +
+      (uiState.historySubSiteName?.let { " / $it" } ?: "")
 
   fun triggerPdfExport(periodLabel: String, targetEntries: List<HisabEntry>) {
     if (isGeneratingPdf) return
@@ -183,7 +184,7 @@ fun FullHisabHistoryScreen(
     modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
   ) {
     Surface(
-      color = NavyHeader,
+      color = MaterialTheme.colorScheme.primaryContainer,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(
@@ -207,13 +208,13 @@ fun FullHisabHistoryScreen(
             Text(
               text = stringResource(R.string.history_title),
               style = MaterialTheme.typography.titleMedium,
-              color = NavyHeaderOn,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
               maxLines = 1,
             )
             Text(
               text = stringResource(R.string.history_subtitle),
               style = MaterialTheme.typography.labelSmall,
-              color = Color.White.copy(alpha = 0.78f),
+              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
               maxLines = 1,
             )
           }
@@ -230,12 +231,12 @@ fun FullHisabHistoryScreen(
             shape = RoundedCornerShape(10.dp),
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = EmeraldSaveBanner,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.extendedColors.success,
+                contentColor = MaterialTheme.extendedColors.onSuccess,
               ),
           ) {
             if (isGeneratingPdf) {
-              CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+              CircularProgressIndicator(modifier = Modifier.size(14.dp), color = MaterialTheme.extendedColors.onSuccess, strokeWidth = 2.dp)
             } else {
               Icon(
                 imageVector = Icons.Outlined.PictureAsPdf,
@@ -445,7 +446,7 @@ fun FullHisabHistoryScreen(
       text = {
         val amt = if (pendingDelete.entryType == "BILL") pendingDelete.billAmount else pendingDelete.paidAmount
         Text(
-          text = "${pendingDelete.category} (${pendingDelete.party}) - ${formatInr(amt)} ko hisab se hatayein?",
+          text = "${pendingDelete.category} (${pendingDelete.party}) - ${formatInr(amt)} ko Recycle Bin mein bhejein? You can restore it later from Settings > Recycle Bin.",
           style = MaterialTheme.typography.bodyMedium,
         )
       },
@@ -456,7 +457,7 @@ fun FullHisabHistoryScreen(
             entryToDelete = null
           }
         ) {
-          Text("Delete", color = MaterialTheme.colorScheme.error)
+          Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error)
         }
       },
       dismissButton = {
@@ -488,7 +489,7 @@ fun FullHisabHistoryScreen(
           Text(
             text = "Site: $siteReportName (${scopedEntries.size} entries)",
             style = MaterialTheme.typography.labelMedium,
-            color = NavyHeader,
+            color = MaterialTheme.colorScheme.primary,
           )
           OutlinedButton(
             onClick = {
@@ -574,8 +575,8 @@ fun FullHisabHistoryScreen(
             },
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = EmeraldSaveBanner,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.extendedColors.success,
+                contentColor = MaterialTheme.extendedColors.onSuccess,
               ),
             modifier = Modifier.fillMaxWidth(),
           ) {
@@ -676,7 +677,7 @@ private fun ThreeStatPassbookStrip(
         Text(
           text = formatInr(totalPaid),
           style = SiteKhataMonoStyles.monoMd,
-          color = ext.success,
+          color = ext.cashOut,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -696,7 +697,7 @@ private fun ThreeStatPassbookStrip(
         Text(
           text = formatInr(totalBaaki),
           style = SiteKhataMonoStyles.monoMd,
-          color = NavyHeader,
+          color = MaterialTheme.colorScheme.primary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -722,7 +723,12 @@ private fun PassbookEventCard(
   val iconVector =
     if (isGreenState) Icons.Outlined.Payments else Icons.AutoMirrored.Outlined.ReceiptLong
 
-  val amountColor = if (isGreenState) ext.success else MaterialTheme.colorScheme.onSurface
+  val amountColor =
+    when {
+      event.isPayment -> ext.cashOut
+      isGreenState -> ext.success
+      else -> MaterialTheme.colorScheme.onSurface
+    }
   val amountText =
     when {
       event.isPayment -> "\u2212 ${formatInr(event.paidAmount)}"
@@ -780,7 +786,7 @@ private fun PassbookEventCard(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-          text = "${event.siteName} \u00B7 ${event.timeLabel}",
+          text = "${event.siteName} \u00B7 ${event.subSiteName ?: "Main / General"} \u00B7 ${event.timeLabel}",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -828,7 +834,7 @@ private fun PassbookEventCard(
           Icon(
             imageVector = Icons.Outlined.Edit,
             contentDescription = "Edit Entry",
-            tint = NavyHeader,
+            tint = MaterialTheme.colorScheme.primary,
             modifier =
               Modifier.size(28.dp)
                 .clip(CircleShape)

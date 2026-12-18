@@ -35,11 +35,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -50,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,25 +81,30 @@ import com.example.data.CUSTOM_CATEGORY_OPTION
 import com.example.data.DEFAULT_CATEGORIES
 import com.example.data.QUICK_PICK_CATEGORIES
 import com.example.data.Site
+import com.example.data.SubSite
 import com.example.data.formatInr
 import com.example.ui.components.HeaderIconButton
 import com.example.ui.components.PaymentModeSelectorRow
 import com.example.ui.components.SiteChipPill
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.siteKhataTextFieldColors
-import com.example.ui.theme.EmeraldSaveBanner
-import com.example.ui.theme.NavyHeader
-import com.example.ui.theme.NavyHeaderOn
 import com.example.ui.theme.SiteKhataMonoStyles
 import com.example.ui.theme.extendedColors
 import com.example.util.compressUriToBase64
 import com.example.util.decodeBase64ToBitmap
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddHisabEntryScreen(
   activeSite: Site?,
+  subSites: List<SubSite>,
+  initialSubSiteId: String?,
   initialCategory: String?,
   isSubmitting: Boolean,
   onBackClick: () -> Unit,
@@ -109,6 +118,9 @@ fun AddHisabEntryScreen(
     paidAmount: Long,
     paymentMode: String,
     receiptImageBase64: String,
+    entryTimeMillis: Long,
+    subSiteId: String?,
+    subSiteName: String?,
     onFailed: (String) -> Unit,
   ) -> Unit,
   modifier: Modifier = Modifier,
@@ -137,6 +149,10 @@ fun AddHisabEntryScreen(
   var paidText by remember { mutableStateOf("") }
   var paymentMode by remember { mutableStateOf("CASH") }
   var receiptBase64 by remember { mutableStateOf("") }
+  var entryTimeMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+  var selectedSubSiteId by remember(initialSubSiteId) { mutableStateOf(initialSubSiteId) }
+  var isSubSiteMenuExpanded by remember { mutableStateOf(false) }
+  var showDatePicker by remember { mutableStateOf(false) }
   var isCompressingPhoto by remember { mutableStateOf(false) }
   var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -173,7 +189,7 @@ fun AddHisabEntryScreen(
   ) {
     // Deep Navy Banking Header
     Surface(
-      color = NavyHeader,
+      color = MaterialTheme.colorScheme.primaryContainer,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(
@@ -200,13 +216,13 @@ fun AddHisabEntryScreen(
             Text(
               text = stringResource(R.string.add_entry_title),
               style = MaterialTheme.typography.titleMedium,
-              color = NavyHeaderOn,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
               maxLines = 1,
             )
             Text(
               text = stringResource(R.string.add_entry_subtitle),
               style = MaterialTheme.typography.labelSmall,
-              color = Color.White.copy(alpha = 0.78f),
+              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
               maxLines = 1,
             )
           }
@@ -234,6 +250,80 @@ fun AddHisabEntryScreen(
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
+        if (activeSite != null) {
+          ExposedDropdownMenuBox(
+            expanded = isSubSiteMenuExpanded,
+            onExpandedChange = { isSubSiteMenuExpanded = it },
+          ) {
+            OutlinedTextField(
+              value = subSites.firstOrNull { it.id == selectedSubSiteId }?.name ?: "Main Site / General",
+              onValueChange = {},
+              readOnly = true,
+              label = { Text("Sub-Site") },
+              trailingIcon = {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = isSubSiteMenuExpanded)
+              },
+              shape = RoundedCornerShape(12.dp),
+              colors = siteKhataTextFieldColors(),
+              modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+            )
+            ExposedDropdownMenu(
+              expanded = isSubSiteMenuExpanded,
+              onDismissRequest = { isSubSiteMenuExpanded = false },
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            ) {
+              DropdownMenuItem(
+                text = { Text("Main Site / General") },
+                onClick = {
+                  selectedSubSiteId = null
+                  isSubSiteMenuExpanded = false
+                },
+              )
+              subSites.forEach { subSite ->
+                DropdownMenuItem(
+                  text = { Text(subSite.name) },
+                  onClick = {
+                    selectedSubSiteId = subSite.id
+                    isSubSiteMenuExpanded = false
+                  },
+                )
+              }
+            }
+          }
+
+          Surface(
+            onClick = { showDatePicker = true },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().testTag("entry_date_selector"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column {
+                Text(
+                  "Entry Date",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                  SimpleDateFormat("EEEE, dd MMM yyyy", Locale.ENGLISH).format(Date(entryTimeMillis)),
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              Icon(
+                imageVector = Icons.Outlined.CalendarMonth,
+                contentDescription = "Choose entry date",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
+        }
+
         // Step 1: Category / Role
         Surface(
           shape = RoundedCornerShape(16.dp),
@@ -264,7 +354,7 @@ fun AddHisabEntryScreen(
                   },
                   shape = CircleShape,
                   color =
-                    if (selected) NavyHeader
+                    if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceContainerLow,
                   border =
                     if (selected) null
@@ -274,7 +364,7 @@ fun AddHisabEntryScreen(
                   Text(
                     text = shortLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -518,7 +608,7 @@ fun AddHisabEntryScreen(
                     style = SiteKhataMonoStyles.headlineLg,
                     color =
                       if (isFullyPaid) MaterialTheme.extendedColors.success
-                      else NavyHeader,
+                      else MaterialTheme.colorScheme.primary,
                   )
                 }
                 StatusBadge(
@@ -672,6 +762,9 @@ fun AddHisabEntryScreen(
                     effectivePaidAmount,
                     paymentMode,
                     receiptBase64,
+                    entryTimeMillis,
+                    selectedSubSiteId,
+                    subSites.firstOrNull { it.id == selectedSubSiteId }?.name,
                   ) { err ->
                     validationError = err
                   }
@@ -682,8 +775,8 @@ fun AddHisabEntryScreen(
             shape = RoundedCornerShape(10.dp),
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = EmeraldSaveBanner,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.extendedColors.success,
+                contentColor = MaterialTheme.extendedColors.onSuccess,
               ),
             modifier =
               Modifier.fillMaxWidth()
@@ -694,7 +787,7 @@ fun AddHisabEntryScreen(
             if (isSubmitting) {
               CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
-                color = Color.White,
+                color = MaterialTheme.extendedColors.onSuccess,
                 strokeWidth = 2.dp,
               )
               Spacer(Modifier.width(10.dp))
@@ -716,4 +809,68 @@ fun AddHisabEntryScreen(
       }
     }
   }
+
+  if (showDatePicker) {
+    val selectedDateMillis = remember(entryTimeMillis) { localDateToUtcPickerMillis(entryTimeMillis) }
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)
+    DatePickerDialog(
+      onDismissRequest = { showDatePicker = false },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            datePickerState.selectedDateMillis?.let { pickerMillis ->
+              val selectedEntryMillis = entryTimeForPickerDate(pickerMillis)
+              val selectedDay = Calendar.getInstance().apply {
+                timeInMillis = selectedEntryMillis
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+              }.timeInMillis
+              val today = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+              }.timeInMillis
+              if (selectedDay <= today) {
+                entryTimeMillis = selectedEntryMillis
+                validationError = null
+              } else {
+                validationError = "Entry date cannot be in the future."
+              }
+            }
+            showDatePicker = false
+          }
+        ) { Text("Select date") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+      },
+    ) {
+      DatePicker(state = datePickerState)
+    }
+  }
+}
+
+private fun localDateToUtcPickerMillis(localMillis: Long): Long {
+  val local = Calendar.getInstance().apply { timeInMillis = localMillis }
+  return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+    clear()
+    set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH))
+  }.timeInMillis
+}
+
+private fun entryTimeForPickerDate(pickerMillis: Long): Long {
+  val picked = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = pickerMillis }
+  val now = Calendar.getInstance()
+  return Calendar.getInstance().apply {
+    set(Calendar.YEAR, picked.get(Calendar.YEAR))
+    set(Calendar.MONTH, picked.get(Calendar.MONTH))
+    set(Calendar.DAY_OF_MONTH, picked.get(Calendar.DAY_OF_MONTH))
+    set(Calendar.HOUR_OF_DAY, now.get(Calendar.HOUR_OF_DAY))
+    set(Calendar.MINUTE, now.get(Calendar.MINUTE))
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+  }.timeInMillis
 }
