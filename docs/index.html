@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiteKhata Desktop — Construction Ledger</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0F2537" />
+  <link rel="icon" href="./icon-512.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- AUTH SCREEN -->
+  <div id="auth-screen" class="auth-wrap">
+    <div class="auth-card">
+      <div class="brand-badge">SK</div>
+      <h1>SiteKhata Desktop</h1>
+      <p class="muted">Construction Hisab-Kitab · Mobile &amp; PC Real-Time Sync</p>
+      <div class="auth-features">
+        <div>✓ Auto-calculated Bill, Diya &amp; Baaki</div>
+        <div>✓ Live sync with SiteKhata Android App</div>
+        <div>✓ Sub-Sites, Recycle Bin &amp; A4 Print / PDF</div>
+      </div>
+      <div id="auth-error" class="error-box hidden"></div>
+      <button id="btn-google-login" class="btn btn-primary btn-lg full">Sign in with Google</button>
+    </div>
+  </div>
+
+  <!-- MAIN DESKTOP SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand-row">
+          <div class="brand-badge sm">SK</div>
+          <div>
+            <div class="brand-name">SiteKhata</div>
+            <div class="brand-sub">PC Ledger</div>
+          </div>
+        </div>
+        <button id="btn-new-entry-side" class="btn btn-success full">+ Add Hisab Entry</button>
+        <nav class="nav-list">
+          <button class="nav-item active" data-view="home">All Sites</button>
+          <button class="nav-item" data-view="ledger">Site Ledger</button>
+          <button class="nav-item" data-view="history">Full History &amp; PDF</button>
+          <button class="nav-item" data-view="bin">Recycle Bin <span id="bin-badge" class="pill-count">0</span></button>
+        </nav>
+      </div>
+      <div class="sidebar-bottom">
+        <button id="btn-install-pwa" class="btn btn-outline full hidden">Install PC App</button>
+        <button id="btn-theme-toggle" class="btn btn-outline full">Dark Mode</button>
+        <div class="user-box">
+          <div id="user-email" class="user-email"></div>
+          <button id="btn-logout" class="btn-link danger">Sign Out</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <div id="view-container"></div>
+    </main>
+  </div>
+
+  <!-- MODAL CONTAINER -->
+  <div id="modal-root" class="modal-backdrop hidden"></div>
+  <!-- PRINT AREA -->
+  <div id="print-area" class="print-only"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

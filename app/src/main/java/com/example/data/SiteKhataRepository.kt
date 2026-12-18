@@ -50,8 +50,13 @@ class SiteKhataRepository(
         .collection("sites")
         .snapshots()
         .map { snapshot ->
-          snapshot
-            .toObjects(Site::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          snapshot.documents.mapNotNull { doc ->
+            doc.toObject(Site::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(
+              isDeleted = doc.getBoolean("isDeleted") == true || doc.getBoolean("deleted") == true,
+              deletedAt = (doc.get("deletedAt") as? Number)?.toLong(),
+              deletedBy = doc.getString("deletedBy"),
+            )
+          }
             .sortedBy { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
         }
         .catch { error ->
@@ -78,8 +83,13 @@ class SiteKhataRepository(
         .collection("sub_sites")
         .snapshots()
         .map { snapshot ->
-          snapshot
-            .toObjects(SubSite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          snapshot.documents.mapNotNull { doc ->
+            doc.toObject(SubSite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(
+              isDeleted = doc.getBoolean("isDeleted") == true || doc.getBoolean("deleted") == true,
+              deletedAt = (doc.get("deletedAt") as? Number)?.toLong(),
+              deletedBy = doc.getString("deletedBy"),
+            )
+          }
             .sortedBy { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
         }
         .catch { error ->
@@ -106,8 +116,13 @@ class SiteKhataRepository(
         .collection("entries")
         .snapshots()
         .map { snapshot ->
-          snapshot
-            .toObjects(HisabEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          snapshot.documents.mapNotNull { doc ->
+            doc.toObject(HisabEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(
+              isDeleted = doc.getBoolean("isDeleted") == true || doc.getBoolean("deleted") == true,
+              deletedAt = (doc.get("deletedAt") as? Number)?.toLong(),
+              deletedBy = doc.getString("deletedBy"),
+            )
+          }
             .sortedByDescending { it.entryTimeMillis }
         }
         .catch { error ->
@@ -606,27 +621,8 @@ class SiteKhataRepository(
     }
   }
 
-  suspend fun deleteEntry(userId: String, entryId: String): Result<Unit> {
-    var docPath = "users/$userId/entries/$entryId"
-    return try {
-      val uid = verifyMatchingUser(userId)
-      require(entryId.isNotBlank()) { "Entry ID must not be blank." }
-      val userRef = db.collection("users").document(uid)
-      val entryRef = userRef.collection("entries").document(entryId)
-      val receiptRef = userRef.collection("receipts").document(entryId)
-      docPath = entryRef.path
-      val batch = db.batch()
-      batch.delete(entryRef)
-      batch.delete(receiptRef)
-      batch.commit().await()
-      Result.success(Unit)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.DELETE, docPath)
-      Result.failure(e)
-    }
-  }
+  suspend fun deleteEntry(userId: String, entryId: String): Result<Unit> =
+    setEntryDeleted(userId, entryId, deleted = true)
 
     suspend fun setSiteDeleted(userId: String, siteId: String, deleted: Boolean): Result<Unit> =
       updateDeletedFields(userId, "sites", siteId, deleted)
@@ -662,7 +658,7 @@ class SiteKhataRepository(
               "deletedBy" to null,
             )
           }
-        ref.update(fields).await()
+        ref.set(fields, com.google.firebase.firestore.SetOptions.merge()).await()
         Result.success(Unit)
       } catch (e: CancellationException) {
         throw e
