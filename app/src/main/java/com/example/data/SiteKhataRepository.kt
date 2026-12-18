@@ -626,6 +626,7 @@ class SiteKhataRepository(
       handleFirestoreError(e, OperationType.DELETE, docPath)
       Result.failure(e)
     }
+  }
 
     suspend fun setSiteDeleted(userId: String, siteId: String, deleted: Boolean): Result<Unit> =
       updateDeletedFields(userId, "sites", siteId, deleted)
@@ -756,5 +757,4 @@ class SiteKhataRepository(
     }
 
     private fun userRefFor(uid: String) = db.collection("users").document(uid)
-  }
 }

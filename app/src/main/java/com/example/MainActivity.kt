@@ -136,8 +136,9 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     val themePreferences = getSharedPreferences("sitekhata_preferences", MODE_PRIVATE)
     setContent {
+      val systemDark = isSystemInDarkTheme()
       var isDarkTheme by remember {
-        mutableStateOf(themePreferences.getBoolean("dark_theme", isSystemInDarkTheme()))
+        mutableStateOf(themePreferences.getBoolean("dark_theme", systemDark))
       }
       SideEffect {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
