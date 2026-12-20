@@ -553,7 +553,6 @@ function renderLedger(root) {
       </div>
       <div class="row">
         <button id="btn-ledger-pdf" class="btn btn-primary">PDF Report (${esc(selectedSub ? selectedSub.name : `${site.name} - All`)})</button>
-        <button id="btn-ledger-add" class="btn btn-success">+ Add Site Entry</button>
       </div>
     </div>
 
@@ -640,7 +639,10 @@ function renderLedger(root) {
           </tbody>
         </table>
       </div>
-    `}`;
+    `}
+    <div class="ledger-bottom-action">
+      <button id="btn-ledger-add" class="btn btn-success btn-lg">+ Add Site Entry</button>
+    </div>`;
 
   $("ledger-site-select").onchange = (e) => { state.selectedSiteId = e.target.value; state.selectedSubSiteId = null; render(); };
   $("btn-ledger-add").onclick = () => openEntryModal();
@@ -996,7 +998,7 @@ function openPdfBuilderModal(preset = {}) {
         <label class="lbl">PDF Mein Kya-Kya Dikhana Hai (Tick / Untick Karein)</label>
         <div class="pdf-check-grid">
           <label class="pdf-check"><input type="checkbox" id="pc-marathi" checked /> Marathi Project Box (गाव/योजना/Toll)</label>
-          <label class="pdf-check"><input type="checkbox" id="pc-summary" checked /> Top Summary Cards</label>
+          <label class="pdf-check"><input type="checkbox" id="pc-summary" checked /> Summary Cards (List ke Niche)</label>
           <label class="pdf-check"><input type="checkbox" id="pc-cash" checked /> Cash vs Online Line</label>
           <label class="pdf-check"><input type="checkbox" id="pc-subcol" checked /> Sub-Site Column</label>
           <label class="pdf-check"><input type="checkbox" id="pc-modecol" checked /> Payment Mode Column</label>
@@ -1288,30 +1290,6 @@ function printPdfWithConfig(cfg) {
             ${marathiBoxHtml}
             ${subStripHtml}
 
-            ${cfg.showSummary ? `
-              <div class="pdf-summary-row">
-                <div class="pdf-sum-card">
-                  <div style="font-size:10px;color:#475569">TOTAL EKUN AMOUNT</div>
-                  <div class="mono" style="font-size:15px;margin-top:2px">${totalEkun > 0 ? inr(totalEkun) : "-"}</div>
-                </div>
-                <div class="pdf-sum-card">
-                  <div style="font-size:10px;color:#475569">TOTAL DIYA (PAID) · ${sorted.length} Entries</div>
-                  <div class="mono" style="font-size:15px;color:#b91c1c;margin-top:2px">${inr(totalPaid)}</div>
-                  ${cfg.showCashOnline ? `<div style="font-size:10px;color:#475569;margin-top:2px">Cash: ${inr(cash)} | Online: ${inr(online)}</div>` : ""}
-                </div>
-                <div class="pdf-sum-card">
-                  <div style="font-size:10px;color:#475569">KITNA BAAKI (PENDING)</div>
-                  <div class="mono" style="font-size:15px;color:#c2410c;margin-top:2px">
-                    ${totalBaaki === null ? "-" : (totalBaaki < 0 ? `Over ${inr(Math.abs(totalBaaki))}` : inr(totalBaaki))}
-                  </div>
-                </div>
-              </div>
-            ` : (cfg.showCashOnline ? `
-              <div style="border:1px solid #cbd5e1;border-radius:6px;padding:6px 10px;margin-bottom:10px;font-size:11px;display:flex;justify-content:space-between">
-                <span>Total Entries: <b>${sorted.length}</b></span>
-                <span>Total Diya: <b class="mono">${inr(totalPaid)}</b> (Cash: ${inr(cash)} | Online: ${inr(online)})</span>
-              </div>` : "")}
-
             <table class="pdf-data-table">
               <thead>
                 <tr>
@@ -1342,6 +1320,30 @@ function printPdfWithConfig(cfg) {
                 }).join("")}
               </tbody>
             </table>
+
+            ${cfg.showSummary ? `
+              <div class="pdf-summary-row">
+                <div class="pdf-sum-card">
+                  <div style="font-size:10px;color:#475569">TOTAL EKUN AMOUNT</div>
+                  <div class="mono" style="font-size:15px;margin-top:2px">${totalEkun > 0 ? inr(totalEkun) : "-"}</div>
+                </div>
+                <div class="pdf-sum-card">
+                  <div style="font-size:10px;color:#475569">TOTAL DIYA (PAID) · ${sorted.length} Entries</div>
+                  <div class="mono" style="font-size:15px;color:#b91c1c;margin-top:2px">${inr(totalPaid)}</div>
+                  ${cfg.showCashOnline ? `<div style="font-size:10px;color:#475569;margin-top:2px">Cash: ${inr(cash)} | Online: ${inr(online)}</div>` : ""}
+                </div>
+                <div class="pdf-sum-card">
+                  <div style="font-size:10px;color:#475569">KITNA BAAKI (PENDING)</div>
+                  <div class="mono" style="font-size:15px;color:#c2410c;margin-top:2px">
+                    ${totalBaaki === null ? "-" : (totalBaaki < 0 ? `Over ${inr(Math.abs(totalBaaki))}` : inr(totalBaaki))}
+                  </div>
+                </div>
+              </div>
+            ` : (cfg.showCashOnline ? `
+              <div style="border:1px solid #cbd5e1;border-radius:6px;padding:6px 10px;margin-top:12px;page-break-inside:avoid;font-size:11px;display:flex;justify-content:space-between">
+                <span>Total Entries: <b>${sorted.length}</b></span>
+                <span>Total Diya: <b class="mono">${inr(totalPaid)}</b> (Cash: ${inr(cash)} | Online: ${inr(online)})</span>
+              </div>` : "")}
           </td>
         </tr>
       </tbody>
