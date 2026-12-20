@@ -205,6 +205,12 @@ function getAllParties() {
   return [...map.values()].sort((a, b) => a.localeCompare(b));
 }
 
+function getAllUsedCategories() {
+  const set = new Set();
+  activeEntries().forEach((e) => { if (e.category) set.add(e.category); });
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
 function updatePartyDatalist() {
   const dl = $("party-suggestions");
   if (!dl) return;
@@ -272,7 +278,6 @@ function renderHome(root) {
 
   const filteredSites = sites.filter((s) => !q || (s.name || "").toLowerCase().includes(q) || (s.shortCode || "").toLowerCase().includes(q));
 
-  // Party-wise summary (case-insensitive merge so gaurav & Gaurav combine cleanly)
   const partyMap = new Map();
   entries.forEach((e) => {
     const raw = (e.party || "Unknown").trim();
@@ -292,7 +297,8 @@ function renderHome(root) {
     <div class="page-head">
       <h2>All Sites Dashboard</h2>
       <div class="row">
-        <input id="home-search" class="input" style="width:240px" placeholder="Search site..." value="${esc(state.homeSearch)}" />
+        <input id="home-search" class="input" style="width:220px" placeholder="Search site..." value="${esc(state.homeSearch)}" />
+        <button id="btn-home-pdf" class="btn btn-outline">PDF Report</button>
         <button id="btn-create-site" class="btn btn-primary">+ New Site</button>
       </div>
     </div>
@@ -327,7 +333,10 @@ function renderHome(root) {
                 ${bk === null ? "-" : (bk < 0 ? `Over ${inr(Math.abs(bk))}` : inr(bk))}
               </div>
             </div>
-            <div class="muted">${sEkun > 0 ? `Ekun ${inr(sEkun)} · ` : ""}Diya ${inr(sp)}</div>
+            <div class="row" style="justify-content:space-between">
+              <div class="muted">${sEkun > 0 ? `Ekun ${inr(sEkun)} · ` : ""}Diya ${inr(sp)}</div>
+              <button class="btn btn-outline btn-sm" data-site-pdf="${esc(s.id)}">Site PDF</button>
+            </div>
           </div>`;
       }).join("")}
     </div>
@@ -345,7 +354,7 @@ function renderHome(root) {
               <td class="mono">${inr(p.cash)}</td>
               <td class="mono">${inr(p.online)}</td>
               <td class="mono text-out">${inr(p.paid)}</td>
-              <td><button class="btn btn-outline btn-sm" data-party-pdf="${esc(p.party)}">Statement</button></td>
+              <td><button class="btn btn-outline btn-sm" data-party-pdf="${esc(p.party)}">PDF</button></td>
             </tr>`).join("")}
         </tbody>
       </table>
@@ -353,6 +362,13 @@ function renderHome(root) {
 
   $("home-search").oninput = (e) => { state.homeSearch = e.target.value; renderHome(root); };
   $("btn-create-site").onclick = openCreateSiteModal;
+  $("btn-home-pdf").onclick = () => openPdfBuilderModal({});
+  root.querySelectorAll("[data-site-pdf]").forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      openPdfBuilderModal({ siteId: btn.dataset.sitePdf, subSiteId: "" });
+    };
+  });
   root.querySelectorAll("[data-open-site]").forEach((el) => {
     el.onclick = () => {
       state.selectedSiteId = el.dataset.openSite;
@@ -363,14 +379,7 @@ function renderHome(root) {
     };
   });
   root.querySelectorAll("[data-party-pdf]").forEach((el) => {
-    el.onclick = () => {
-      state.historyParty = el.dataset.partyPdf;
-      state.historySiteId = "";
-      state.historySubSiteId = "";
-      state.view = "history";
-      document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === "history"));
-      render();
-    };
+    el.onclick = () => openPdfBuilderModal({ party: el.dataset.partyPdf });
   });
 }
 
@@ -394,7 +403,6 @@ function renderLedger(root) {
   const totalPaid = entries.reduce((a, e) => a + Number(e.paidAmount || 0), 0);
   const totalBaaki = totalEkun > 0 ? totalEkun - totalPaid : null;
 
-  // Running balance map (chronological oldest -> newest) ONLY when a specific Sub-Site has Ekun Amount set
   const runningMap = new Map();
   if (selectedSub && totalEkun > 0) {
     let rem = totalEkun;
@@ -404,7 +412,6 @@ function renderLedger(root) {
     });
   }
 
-  // Category spend summaries
   const catMap = new Map();
   entries.forEach((e) => {
     const c = catMap.get(e.category) || { name: e.category, paid: 0, count: 0, cash: 0, online: 0 };
@@ -417,7 +424,6 @@ function renderLedger(root) {
   });
   const cats = [...catMap.values()].sort((a, b) => b.paid - a.paid);
 
-  // Sub-site info + budget alert HTML
   let subCardHtml = "";
   if (selectedSub) {
     const pct = totalEkun > 0 ? Math.round((totalPaid / totalEkun) * 100) : 0;
@@ -458,7 +464,10 @@ function renderLedger(root) {
         </select>
         <button id="btn-del-site" class="btn btn-danger btn-sm">Delete Site</button>
       </div>
-      <button id="btn-ledger-add" class="btn btn-success">+ Add Site Entry</button>
+      <div class="row">
+        <button id="btn-ledger-pdf" class="btn btn-primary">PDF Report (${esc(selectedSub ? selectedSub.name : `${site.name} - All`)})</button>
+        <button id="btn-ledger-add" class="btn btn-success">+ Add Site Entry</button>
+      </div>
     </div>
 
     <div class="chips">
@@ -546,6 +555,7 @@ function renderLedger(root) {
 
   $("ledger-site-select").onchange = (e) => { state.selectedSiteId = e.target.value; state.selectedSubSiteId = null; render(); };
   $("btn-ledger-add").onclick = () => openEntryModal();
+  $("btn-ledger-pdf").onclick = () => openPdfBuilderModal({ siteId: site.id, subSiteId: selectedSub?.id || "" });
   $("btn-add-sub").onclick = () => openSubSiteModal(site.id, null);
   $("btn-del-site").onclick = () => softDelete("sites", site.id, `Site "${site.name}" ko Recycle Bin mein bhejein?`);
   if ($("btn-edit-sub")) $("btn-edit-sub").onclick = () => openSubSiteModal(site.id, selectedSub);
@@ -581,8 +591,7 @@ function renderHistory(root) {
   const q = state.historySearch.trim().toLowerCase();
   if (q) list = list.filter((e) => `${e.party} ${e.category} ${e.detail} ${e.siteName} ${e.subSiteName || ""}`.toLowerCase().includes(q));
 
-  // Sub-Site fixed budget for header / summary (disabled when filtering a single party)
-  let selectedSub = state.historySubSiteId ? subSites.find((ss) => ss.id === state.historySubSiteId) : null;
+  const selectedSub = state.historySubSiteId ? subSites.find((ss) => ss.id === state.historySubSiteId) : null;
   let totalEkun = 0;
   if (!state.historyParty) {
     if (selectedSub) totalEkun = Number(selectedSub.ekunAmount || 0);
@@ -597,7 +606,7 @@ function renderHistory(root) {
       <h2>Full Hisab History &amp; PDF Report</h2>
       <div class="row">
         <button id="btn-export-csv" class="btn btn-outline">Export Excel (CSV)</button>
-        <button id="btn-print-pdf" class="btn btn-success">Print / Save A4 PDF</button>
+        <button id="btn-print-pdf" class="btn btn-success">Custom PDF Builder</button>
       </div>
     </div>
     <div class="card" style="margin-bottom:16px">
@@ -668,15 +677,23 @@ function renderHistory(root) {
   $("h-mode").onchange = (e) => { state.historyMode = e.target.value; renderHistory(root); };
   $("h-from").onchange = (e) => { state.historyFrom = e.target.value; renderHistory(root); };
   $("h-to").onchange = (e) => { state.historyTo = e.target.value; renderHistory(root); };
-  $("btn-print-pdf").onclick = () => printPdfStatement(list, totalEkun, totalPaid, totalBaaki, selectedSub);
-  $("btn-export-csv").onclick = () => exportCsv(list);
+  $("btn-print-pdf").onclick = () => openPdfBuilderModal({
+    siteId: state.historySiteId,
+    subSiteId: state.historySubSiteId,
+    party: state.historyParty,
+    mode: state.historyMode,
+    from: state.historyFrom,
+    to: state.historyTo,
+    search: state.historySearch,
+  });
+  $("btn-export-csv").onclick = () => exportCsv(list, state.historyParty || (state.historySubSiteId ? "SubSite" : (state.historySiteId ? "Site" : "All")));
   root.querySelectorAll("[data-edit-entry]").forEach((b) => b.onclick = () => openEntryModal(state.entriesRaw.find((x) => x.id === b.dataset.editEntry)));
   root.querySelectorAll("[data-del-entry]").forEach((b) => b.onclick = () => softDelete("entries", b.dataset.delEntry, "Is entry ko Recycle Bin mein bhejein?"));
   root.querySelectorAll("[data-view-pic]").forEach((b) => b.onclick = () => openReceiptModal(b.dataset.viewPic));
   root.querySelectorAll("[data-wa-entry]").forEach((b) => b.onclick = () => openWhatsAppSlip(b.dataset.waEntry));
 }
 
-function exportCsv(entries) {
+function exportCsv(entries, tag = "All") {
   if (!entries.length) return toast("Export karne ke liye koi entry nahi hai.", false);
   const sorted = [...entries].sort((a, b) => (a.entryTimeMillis || 0) - (b.entryTimeMillis || 0));
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -691,78 +708,365 @@ function exportCsv(entries) {
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  const tag = state.historyParty || (state.historySubSiteId ? "SubSite" : (state.historySiteId ? "Site" : "All"));
-  a.download = `SiteKhata_${tag.replace(/[^a-zA-Z0-9_-]/g, "_")}_${toDateInput(Date.now())}.csv`;
+  a.download = `SiteKhata_${String(tag).replace(/[^a-zA-Z0-9_-]/g, "_")}_${toDateInput(Date.now())}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
   toast("Excel (CSV) file download ho gayi!");
 }
 
-// CUSTOM MARATHI/ENGLISH A4 PDF (NO BOTTOM TOTALS!)
-function printPdfStatement(entries, totalEkun, totalPaid, totalBaaki, selectedSub) {
-  if (!entries.length) return toast("Print karne ke liye koi entry nahi hai.", false);
-  const sorted = [...entries].sort((a, b) => (a.entryTimeMillis || 0) - (b.entryTimeMillis || 0));
-  const siteObj = state.historySiteId ? activeSites().find((s) => s.id === state.historySiteId) : null;
-  const subForHeader = selectedSub || (siteObj && activeSubSites(siteObj.id).length === 1 ? activeSubSites(siteObj.id)[0] : null);
+// SMART CUSTOMIZABLE PDF BUILDER MODAL (ALL DEFAULT + FULL CONTROL + PURI SITE OPTION)
+function filterEntriesForPdf(cfg) {
+  let list = activeEntries();
+  if (cfg.siteId) list = list.filter((e) => e.siteId === cfg.siteId);
+  if (cfg.subSiteId) list = list.filter((e) => e.subSiteId === cfg.subSiteId);
+  if (cfg.party) list = list.filter((e) => (e.party || "").trim().toLowerCase() === cfg.party.toLowerCase());
+  if (cfg.category) list = list.filter((e) => (e.category || "") === cfg.category);
+  if (cfg.mode && cfg.mode !== "ALL") list = list.filter((e) => (e.paymentMode || "CASH").toUpperCase() === cfg.mode);
+  if (cfg.from) {
+    const f = new Date(cfg.from + "T00:00:00").getTime();
+    list = list.filter((e) => (e.entryTimeMillis || 0) >= f);
+  }
+  if (cfg.to) {
+    const t = new Date(cfg.to + "T23:59:59").getTime();
+    list = list.filter((e) => (e.entryTimeMillis || 0) <= t);
+  }
+  const q = (cfg.search || "").trim().toLowerCase();
+  if (q) list = list.filter((e) => `${e.party} ${e.category} ${e.detail} ${e.siteName} ${e.subSiteName || ""}`.toLowerCase().includes(q));
+  return list.sort((a, b) => (a.entryTimeMillis || 0) - (b.entryTimeMillis || 0));
+}
 
-  // Main Headline: Active Site / Sub-Site name instead of "SiteKhata"
-  let headline = `${state.firmName} — Hisab Statement`;
-  if (siteObj && selectedSub) headline = `${siteObj.name} — ${selectedSub.name}`;
-  else if (siteObj) headline = siteObj.name;
-  else if (state.historyParty) headline = `Party Statement — ${state.historyParty}`;
+function buildDefaultHeadline(cfg) {
+  const siteObj = cfg.siteId ? activeSites().find((s) => s.id === cfg.siteId) : null;
+  const subObj = cfg.subSiteId ? activeSubSites(cfg.siteId).find((ss) => ss.id === cfg.subSiteId) : null;
+  if (siteObj && subObj) return `${siteObj.name} — ${subObj.name}`;
+  if (siteObj && cfg.party) return `${siteObj.name} — ${cfg.party}`;
+  if (siteObj) return `${siteObj.name} — Full Site Hisab`;
+  if (cfg.party) return `Party Statement — ${cfg.party}`;
+  return `${state.firmName} — All Sites Hisab`;
+}
 
-  const period = state.historyFrom || state.historyTo ? `${state.historyFrom || "Start"} to ${state.historyTo || "Today"}` : "Complete Statement";
-  const { cash, online } = calcCashOnline(sorted);
+function openPdfBuilderModal(preset = {}) {
+  const sites = activeSites();
+  const parties = getAllParties();
+  const categories = getAllUsedCategories();
 
-  // Project Header Box matching handwritten layout
-  let projectBoxHtml = "";
-  if (subForHeader && !state.historyParty) {
-    const tollAmt = calcTollAmount(subForHeader.ekunAmount, subForHeader.tollPercent);
-    const tollDisplay = Number(subForHeader.tollPercent || 0) > 0
-      ? `${subForHeader.tollPercent}%${tollAmt > 0 ? ` (${inr(tollAmt)})` : ""}`
-      : "-";
-    const mode1Active = subForHeader.workMode === WORK_MODES[0];
-    const mode2Active = subForHeader.workMode === WORK_MODES[1];
-    projectBoxHtml = `
-      <div class="pdf-project-box">
-        <div class="pdf-project-top">
-          <div>
-            <div><b>गाव - Site:</b> ${esc(siteObj ? siteObj.name : "")}${subForHeader.name ? ` (${esc(subForHeader.name)})` : ""}</div>
-            <div style="margin-top:4px"><b>राज्यशासन - योजना:</b> ${esc(subForHeader.yojanaName || "-")}</div>
-            <div style="margin-top:3px"><b>स्तर:</b> ${esc(subForHeader.yojanaLevel || "ZP / ग्रा. पं. / पं. स.")}</div>
-          </div>
-          <div>
-            <div><b>काम / योजना:</b> ${esc(subForHeader.workName || "-")}</div>
-            <div style="margin-top:4px"><b>काम तपशील:</b> ${esc(subForHeader.workDetail || "-")}</div>
-            <div style="margin-top:3px"><b>Toll (%):</b> <span class="mono">${esc(tollDisplay)}</span></div>
-          </div>
-          <div style="text-align:right">
-            <div style="font-size:11px;color:#475569">एकूण अमाऊंट</div>
-            <div class="mono" style="font-size:17px;color:#0f2537;margin-top:2px">${Number(subForHeader.ekunAmount || 0) > 0 ? inr(subForHeader.ekunAmount) : "-"}</div>
+  const cfg = {
+    siteId: preset.siteId || "",
+    subSiteId: preset.subSiteId || "",
+    party: preset.party || "",
+    category: preset.category || "",
+    mode: preset.mode || "ALL",
+    from: preset.from || "",
+    to: preset.to || "",
+    search: preset.search || "",
+    headline: "",
+    showProjectBox: true,
+    showSummary: true,
+    showCashOnline: true,
+    showSubSiteCol: true,
+    showModeCol: true,
+    showRunningBaaki: true,
+  };
+  cfg.headline = buildDefaultHeadline(cfg);
+  let headlineTouched = false;
+
+  const currentSiteObj = cfg.siteId ? sites.find((s) => s.id === cfg.siteId) : null;
+
+  showModal(`
+    <div class="modal-head">
+      <h3>PDF Report Options</h3>
+      <button class="btn btn-outline btn-sm" data-close-modal>X</button>
+    </div>
+    <div class="form-grid">
+      <div class="chips" style="margin-bottom:0">
+        ${currentSiteObj ? `<button type="button" class="chip" id="p-quick-fullsite">Puri Site: ${esc(currentSiteObj.name)} (All)</button>` : ""}
+        <button type="button" class="chip" id="p-quick-allsites">All Sites (Sabhi)</button>
+        <button type="button" class="chip" id="p-quick-reset">Reset All</button>
+      </div>
+
+      <div>
+        <label class="lbl">PDF Headline (Upar jo bada naam aayega — apne hisab se badlein)</label>
+        <input id="p-headline" class="input" value="${esc(cfg.headline)}" />
+      </div>
+
+      <div class="form-row-2">
+        <div>
+          <label class="lbl">Site</label>
+          <select id="p-site" class="select">
+            <option value="">All Sites</option>
+            ${sites.map((s) => `<option value="${esc(s.id)}" ${cfg.siteId === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Sub-Site</label>
+          <select id="p-sub" class="select"></select>
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div>
+          <label class="lbl">Party / Mistri</label>
+          <select id="p-party" class="select">
+            <option value="">All Parties</option>
+            ${parties.map((p) => `<option value="${esc(p)}" ${cfg.party.toLowerCase() === p.toLowerCase() ? "selected" : ""}>${esc(p)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Category / Work</label>
+          <select id="p-cat" class="select">
+            <option value="">All Categories</option>
+            ${categories.map((c) => `<option value="${esc(c)}" ${cfg.category === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div>
+          <label class="lbl">Payment Mode</label>
+          <select id="p-mode" class="select">
+            <option value="ALL" ${cfg.mode === "ALL" ? "selected" : ""}>All Modes (Cash + Online)</option>
+            ${["CASH","UPI","BANK","CHEQUE"].map((m) => `<option value="${m}" ${cfg.mode === m ? "selected" : ""}>${m}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Quick Date</label>
+          <div class="date-quick-row">
+            <button type="button" class="btn btn-outline btn-sm" data-pdate="all">All</button>
+            <button type="button" class="btn btn-outline btn-sm" data-pdate="today">Aaj</button>
+            <button type="button" class="btn btn-outline btn-sm" data-pdate="7d">7 Days</button>
+            <button type="button" class="btn btn-outline btn-sm" data-pdate="month">Month</button>
           </div>
         </div>
-        <div class="pdf-project-bot">
-          <div><b>मिस्त्री / ठेकेदार नाव:</b> ${esc(subForHeader.mistriName || "-")}</div>
-          <div>
-            <b>काम प्रकार:</b>
-            <span class="pdf-mode-tag ${mode1Active ? "active" : ""}">मटेरियल सहित काम दिले</span>
-            <span class="pdf-mode-tag ${mode2Active ? "active" : ""}">आपण स्वतः</span>
-          </div>
+      </div>
+
+      <div class="form-row-2">
+        <div><label class="lbl">From Date (Optional)</label><input id="p-from" type="date" class="input" value="${esc(cfg.from)}" /></div>
+        <div><label class="lbl">To Date (Optional)</label><input id="p-to" type="date" class="input" value="${esc(cfg.to)}" /></div>
+      </div>
+
+      <div>
+        <label class="lbl">PDF Mein Kya-Kya Dikhana Hai (Tick / Untick Karein)</label>
+        <div class="pdf-check-grid">
+          <label class="pdf-check"><input type="checkbox" id="pc-project" checked /> Project / Sub-Site Header</label>
+          <label class="pdf-check"><input type="checkbox" id="pc-summary" checked /> Top Summary Cards</label>
+          <label class="pdf-check"><input type="checkbox" id="pc-cash" checked /> Cash vs Online Line</label>
+          <label class="pdf-check"><input type="checkbox" id="pc-subcol" checked /> Sub-Site Column</label>
+          <label class="pdf-check"><input type="checkbox" id="pc-modecol" checked /> Payment Mode Column</label>
+          <label class="pdf-check"><input type="checkbox" id="pc-baakicol" checked /> Running Baaki Column</label>
         </div>
-      </div>`;
+      </div>
+
+      <div id="p-live-preview" class="pdf-preview-bar"></div>
+
+      <div class="row" style="justify-content:space-between">
+        <button type="button" id="p-btn-csv" class="btn btn-outline">Download Excel (CSV)</button>
+        <button type="button" id="p-btn-print" class="btn btn-success btn-lg">Print / Save A4 PDF</button>
+      </div>
+    </div>`);
+
+  function fillPdfSubs() {
+    const subs = cfg.siteId ? activeSubSites(cfg.siteId) : [];
+    const sel = $("p-sub");
+    if (!cfg.siteId) {
+      sel.innerHTML = `<option value="">All Sub-Sites</option>`;
+      sel.disabled = true;
+      cfg.subSiteId = "";
+    } else {
+      sel.disabled = false;
+      sel.innerHTML = `<option value="">All Sub-Sites (Puri Site)</option>` + subs.map((ss) => `<option value="${esc(ss.id)}" ${cfg.subSiteId === ss.id ? "selected" : ""}>${esc(ss.name)}</option>`).join("");
+    }
   }
 
-  // Running balance per row only if single Sub-Site with Ekun Amount set and no party filter
-  const showRunning = Boolean(selectedSub && totalEkun > 0 && !state.historyParty);
+  function refreshPreview() {
+    if (!headlineTouched) {
+      cfg.headline = buildDefaultHeadline(cfg);
+      $("p-headline").value = cfg.headline;
+    }
+    const list = filterEntriesForPdf(cfg);
+    const totalPaid = list.reduce((a, e) => a + Number(e.paidAmount || 0), 0);
+    const { cash, online } = calcCashOnline(list);
+    $("p-live-preview").innerHTML = `
+      <div><b>${list.length} entries</b> ready for PDF</div>
+      <div>Diya: <b class="mono text-out">${inr(totalPaid)}</b> <span class="muted">(Cash ${inr(cash)} · Online ${inr(online)})</span></div>`;
+    $("p-btn-print").disabled = list.length === 0;
+    $("p-btn-csv").disabled = list.length === 0;
+  }
+
+  fillPdfSubs();
+  refreshPreview();
+
+  $("p-headline").oninput = (e) => { headlineTouched = true; cfg.headline = e.target.value; };
+  $("p-site").onchange = (e) => { cfg.siteId = e.target.value; cfg.subSiteId = ""; headlineTouched = false; fillPdfSubs(); refreshPreview(); };
+  $("p-sub").onchange = (e) => { cfg.subSiteId = e.target.value; headlineTouched = false; refreshPreview(); };
+  $("p-party").onchange = (e) => { cfg.party = e.target.value; headlineTouched = false; refreshPreview(); };
+  $("p-cat").onchange = (e) => { cfg.category = e.target.value; refreshPreview(); };
+  $("p-mode").onchange = (e) => { cfg.mode = e.target.value; refreshPreview(); };
+  $("p-from").onchange = (e) => { cfg.from = e.target.value; refreshPreview(); };
+  $("p-to").onchange = (e) => { cfg.to = e.target.value; refreshPreview(); };
+
+  $("pc-project").onchange = (e) => { cfg.showProjectBox = e.target.checked; };
+  $("pc-summary").onchange = (e) => { cfg.showSummary = e.target.checked; };
+  $("pc-cash").onchange = (e) => { cfg.showCashOnline = e.target.checked; };
+  $("pc-subcol").onchange = (e) => { cfg.showSubSiteCol = e.target.checked; };
+  $("pc-modecol").onchange = (e) => { cfg.showModeCol = e.target.checked; };
+  $("pc-baakicol").onchange = (e) => { cfg.showRunningBaaki = e.target.checked; };
+
+  if ($("p-quick-fullsite")) {
+    $("p-quick-fullsite").onclick = () => {
+      cfg.siteId = currentSiteObj.id;
+      cfg.subSiteId = "";
+      cfg.party = "";
+      cfg.category = "";
+      cfg.mode = "ALL";
+      cfg.from = "";
+      cfg.to = "";
+      headlineTouched = false;
+      $("p-site").value = cfg.siteId;
+      $("p-party").value = "";
+      $("p-cat").value = "";
+      $("p-mode").value = "ALL";
+      $("p-from").value = "";
+      $("p-to").value = "";
+      fillPdfSubs();
+      refreshPreview();
+    };
+  }
+  $("p-quick-allsites").onclick = () => {
+    cfg.siteId = ""; cfg.subSiteId = ""; headlineTouched = false;
+    $("p-site").value = ""; fillPdfSubs(); refreshPreview();
+  };
+  $("p-quick-reset").onclick = () => {
+    cfg.siteId = ""; cfg.subSiteId = ""; cfg.party = ""; cfg.category = "";
+    cfg.mode = "ALL"; cfg.from = ""; cfg.to = ""; cfg.search = "";
+    headlineTouched = false;
+    $("p-site").value = ""; $("p-party").value = ""; $("p-cat").value = "";
+    $("p-mode").value = "ALL"; $("p-from").value = ""; $("p-to").value = "";
+    fillPdfSubs(); refreshPreview();
+  };
+
+  document.querySelectorAll("[data-pdate]").forEach((btn) => {
+    btn.onclick = () => {
+      const k = btn.dataset.pdate;
+      const now = new Date();
+      if (k === "all") { cfg.from = ""; cfg.to = ""; }
+      else if (k === "today") { cfg.from = toDateInput(now); cfg.to = toDateInput(now); }
+      else if (k === "7d") { cfg.from = toDateInput(Date.now() - 6 * 86400000); cfg.to = toDateInput(now); }
+      else if (k === "month") {
+        const first = new Date(now.getFullYear(), now.getMonth(), 1);
+        cfg.from = toDateInput(first); cfg.to = toDateInput(now);
+      }
+      $("p-from").value = cfg.from;
+      $("p-to").value = cfg.to;
+      refreshPreview();
+    };
+  });
+
+  $("p-btn-csv").onclick = () => {
+    const list = filterEntriesForPdf(cfg);
+    exportCsv(list, cfg.headline || "Report");
+  };
+  $("p-btn-print").onclick = () => {
+    cfg.headline = $("p-headline").value.trim() || buildDefaultHeadline(cfg);
+    closeModal();
+    printPdfWithConfig(cfg);
+  };
+}
+
+// CUSTOM A4 PDF RENDERER (NO BOTTOM TOTALS!)
+function printPdfWithConfig(cfg) {
+  const sorted = filterEntriesForPdf(cfg);
+  if (!sorted.length) return toast("Print karne ke liye koi entry nahi hai.", false);
+
+  const siteObj = cfg.siteId ? activeSites().find((s) => s.id === cfg.siteId) : null;
+  const siteSubs = siteObj ? activeSubSites(siteObj.id) : [];
+  const selectedSub = cfg.subSiteId ? siteSubs.find((ss) => ss.id === cfg.subSiteId) : null;
+
+  let totalEkun = 0;
+  if (!cfg.party && !cfg.category) {
+    if (selectedSub) totalEkun = Number(selectedSub.ekunAmount || 0);
+    else if (siteObj) totalEkun = siteSubs.reduce((a, ss) => a + Number(ss.ekunAmount || 0), 0);
+    else totalEkun = activeSubSites().reduce((a, ss) => a + Number(ss.ekunAmount || 0), 0);
+  }
+  const totalPaid = sorted.reduce((a, e) => a + Number(e.paidAmount || 0), 0);
+  const totalBaaki = totalEkun > 0 ? totalEkun - totalPaid : null;
+  const { cash, online } = calcCashOnline(sorted);
+
+  const period = cfg.from || cfg.to ? `${cfg.from || "Start"} to ${cfg.to || "Today"}` : "All Dates";
+  const filterTags = [
+    `Period: ${period}`,
+    cfg.party ? `Party: ${cfg.party}` : "",
+    cfg.category ? `Category: ${cfg.category}` : "",
+    cfg.mode !== "ALL" ? `Mode: ${cfg.mode}` : ""
+  ].filter(Boolean).join(" | ");
+
+  // Top Project Header Box (Marathi layout for single Sub-Site, or Sub-Site Overview strip for Puri Site PDF)
+  let projectBoxHtml = "";
+  if (cfg.showProjectBox && !cfg.party) {
+    if (selectedSub) {
+      const tollAmt = calcTollAmount(selectedSub.ekunAmount, selectedSub.tollPercent);
+      const tollDisplay = Number(selectedSub.tollPercent || 0) > 0
+        ? `${selectedSub.tollPercent}%${tollAmt > 0 ? ` (${inr(tollAmt)})` : ""}`
+        : "-";
+      const mode1Active = selectedSub.workMode === WORK_MODES[0];
+      const mode2Active = selectedSub.workMode === WORK_MODES[1];
+      projectBoxHtml = `
+        <div class="pdf-project-box">
+          <div class="pdf-project-top">
+            <div>
+              <div><b>गाव - Site:</b> ${esc(siteObj ? siteObj.name : "")}${selectedSub.name ? ` (${esc(selectedSub.name)})` : ""}</div>
+              <div style="margin-top:4px"><b>राज्यशासन - योजना:</b> ${esc(selectedSub.yojanaName || "-")}</div>
+              <div style="margin-top:3px"><b>स्तर:</b> ${esc(selectedSub.yojanaLevel || "ZP / ग्रा. पं. / पं. स.")}</div>
+            </div>
+            <div>
+              <div><b>काम / योजना:</b> ${esc(selectedSub.workName || "-")}</div>
+              <div style="margin-top:4px"><b>काम तपशील:</b> ${esc(selectedSub.workDetail || "-")}</div>
+              <div style="margin-top:3px"><b>Toll (%):</b> <span class="mono">${esc(tollDisplay)}</span></div>
+            </div>
+            <div style="text-align:right">
+              <div style="font-size:11px;color:#475569">एकूण अमाऊंट</div>
+              <div class="mono" style="font-size:17px;color:#0f2537;margin-top:2px">${Number(selectedSub.ekunAmount || 0) > 0 ? inr(selectedSub.ekunAmount) : "-"}</div>
+            </div>
+          </div>
+          <div class="pdf-project-bot">
+            <div><b>मिस्त्री / ठेकेदार नाव:</b> ${esc(selectedSub.mistriName || "-")}</div>
+            <div>
+              <b>काम प्रकार:</b>
+              <span class="pdf-mode-tag ${mode1Active ? "active" : ""}">मटेरियल सहित काम दिले</span>
+              <span class="pdf-mode-tag ${mode2Active ? "active" : ""}">आपण स्वतः</span>
+            </div>
+          </div>
+        </div>`;
+    } else if (siteObj && siteSubs.length > 0) {
+      projectBoxHtml = `
+        <div class="pdf-sub-strip">
+          <div><b>Site: ${esc(siteObj.name)} — Included Sub-Sites (${siteSubs.length}):</b></div>
+          <div class="pdf-sub-grid">
+            ${siteSubs.map((ss) => {
+              const ssPaid = sorted.filter((e) => e.subSiteId === ss.id).reduce((a, e) => a + Number(e.paidAmount || 0), 0);
+              const ssEkun = Number(ss.ekunAmount || 0);
+              const ssBk = ssEkun > 0 ? ssEkun - ssPaid : null;
+              return `
+                <div class="pdf-sub-item">
+                  <div style="font-weight:700">${esc(ss.name)}${ss.workName ? ` · ${esc(ss.workName)}` : ""}</div>
+                  ${ss.mistriName ? `<div style="color:#475569">Mistri: ${esc(ss.mistriName)}</div>` : ""}
+                  <div class="mono" style="margin-top:2px">
+                    ${ssEkun > 0 ? `Ekun ${inr(ssEkun)} | ` : ""}Diya ${inr(ssPaid)}${ssBk !== null ? ` | Baaki ${ssBk < 0 ? `Over ${inr(Math.abs(ssBk))}` : inr(ssBk)}` : ""}
+                  </div>
+                </div>`;
+            }).join("")}
+          </div>
+        </div>`;
+    }
+  }
+
+  const showRunning = Boolean(cfg.showRunningBaaki && selectedSub && totalEkun > 0 && !cfg.party && !cfg.category);
   let rem = totalEkun;
 
   $("print-area").innerHTML = `
     <div class="pdf-banner">
       <div>
-        <div style="font-size:20px;font-weight:800;letter-spacing:0.3px">${esc(headline)}</div>
-        <div style="font-size:11px;opacity:0.9;margin-top:3px">
-          Period: ${esc(period)}${state.historyParty ? ` | Party: ${esc(state.historyParty)}` : ""}${state.historyMode !== "ALL" ? ` | Mode: ${esc(state.historyMode)}` : ""}
-        </div>
+        <div style="font-size:20px;font-weight:800;letter-spacing:0.3px">${esc(cfg.headline)}</div>
+        <div style="font-size:11px;opacity:0.9;margin-top:3px">${esc(filterTags)}</div>
       </div>
       <div style="text-align:right;font-size:11px">
         <div style="font-weight:700;font-size:13px">${esc(state.firmName)}</div>
@@ -772,33 +1076,39 @@ function printPdfStatement(entries, totalEkun, totalPaid, totalBaaki, selectedSu
 
     ${projectBoxHtml}
 
-    <div class="pdf-summary-row">
-      <div class="pdf-sum-card">
-        <div style="font-size:10px;color:#475569">TOTAL EKUN AMOUNT</div>
-        <div class="mono" style="font-size:15px;margin-top:2px">${totalEkun > 0 ? inr(totalEkun) : "-"}</div>
-      </div>
-      <div class="pdf-sum-card">
-        <div style="font-size:10px;color:#475569">TOTAL DIYA (PAID)</div>
-        <div class="mono" style="font-size:15px;color:#b91c1c;margin-top:2px">${inr(totalPaid)}</div>
-        <div style="font-size:10px;color:#475569;margin-top:2px">Cash: ${inr(cash)} | Online: ${inr(online)}</div>
-      </div>
-      <div class="pdf-sum-card">
-        <div style="font-size:10px;color:#475569">KITNA BAAKI (PENDING)</div>
-        <div class="mono" style="font-size:15px;color:#c2410c;margin-top:2px">
-          ${totalBaaki === null ? "-" : (totalBaaki < 0 ? `Over ${inr(Math.abs(totalBaaki))}` : inr(totalBaaki))}
+    ${cfg.showSummary ? `
+      <div class="pdf-summary-row">
+        <div class="pdf-sum-card">
+          <div style="font-size:10px;color:#475569">TOTAL EKUN AMOUNT</div>
+          <div class="mono" style="font-size:15px;margin-top:2px">${totalEkun > 0 ? inr(totalEkun) : "-"}</div>
+        </div>
+        <div class="pdf-sum-card">
+          <div style="font-size:10px;color:#475569">TOTAL DIYA (PAID) · ${sorted.length} Entries</div>
+          <div class="mono" style="font-size:15px;color:#b91c1c;margin-top:2px">${inr(totalPaid)}</div>
+          ${cfg.showCashOnline ? `<div style="font-size:10px;color:#475569;margin-top:2px">Cash: ${inr(cash)} | Online: ${inr(online)}</div>` : ""}
+        </div>
+        <div class="pdf-sum-card">
+          <div style="font-size:10px;color:#475569">KITNA BAAKI (PENDING)</div>
+          <div class="mono" style="font-size:15px;color:#c2410c;margin-top:2px">
+            ${totalBaaki === null ? "-" : (totalBaaki < 0 ? `Over ${inr(Math.abs(totalBaaki))}` : inr(totalBaaki))}
+          </div>
         </div>
       </div>
-    </div>
+    ` : (cfg.showCashOnline ? `
+      <div style="border:1px solid #cbd5e1;border-radius:6px;padding:6px 10px;margin-bottom:10px;font-size:11px;display:flex;justify-content:space-between">
+        <span>Total Entries: <b>${sorted.length}</b></span>
+        <span>Total Diya: <b class="mono">${inr(totalPaid)}</b> (Cash: ${inr(cash)} | Online: ${inr(online)})</span>
+      </div>` : "")}
 
     <table>
       <thead>
         <tr>
           <th>#</th>
           <th>Date</th>
-          <th>Site / Sub-Site</th>
+          ${cfg.showSubSiteCol ? `<th>${siteObj ? "Sub-Site" : "Site / Sub-Site"}</th>` : ""}
           <th>Party &amp; Detail</th>
           <th>Work / Category</th>
-          <th>Mode</th>
+          ${cfg.showModeCol ? "<th>Mode</th>" : ""}
           <th>Kitna Diya</th>
           ${showRunning ? "<th>Baaki</th>" : ""}
         </tr>
@@ -810,10 +1120,10 @@ function printPdfStatement(entries, totalEkun, totalPaid, totalBaaki, selectedSu
             <tr>
               <td>${i + 1}</td>
               <td class="mono">${fmtDate(e.entryTimeMillis)}</td>
-              <td>${esc(e.siteName)}${e.subSiteName ? " / " + esc(e.subSiteName) : ""}</td>
+              ${cfg.showSubSiteCol ? `<td>${siteObj ? esc(e.subSiteName || "Main / General") : `${esc(e.siteName)}${e.subSiteName ? " / " + esc(e.subSiteName) : ""}`}</td>` : ""}
               <td><b>${esc(e.party)}</b>${e.detail ? " — " + esc(e.detail) : ""}</td>
               <td>${esc(e.category)}</td>
-              <td>${esc(e.paymentMode || "CASH")}</td>
+              ${cfg.showModeCol ? `<td>${esc(e.paymentMode || "CASH")}</td>` : ""}
               <td class="mono">${inr(e.paidAmount || 0)}</td>
               ${showRunning ? `<td class="mono">${rem < 0 ? `Over ${inr(Math.abs(rem))}` : inr(rem)}</td>` : ""}
             </tr>`;
@@ -992,7 +1302,6 @@ function openCreateSiteModal() {
   };
 }
 
-// ADD / EDIT SUB-SITE WITH FIXED EKUN AMOUNT & MARATHI PROJECT DETAILS
 function openSubSiteModal(parentSiteId, existing = null) {
   const initEkun = existing?.ekunAmount ? Number(existing.ekunAmount) : "";
   const initToll = existing?.tollPercent ? Number(existing.tollPercent) : "";
@@ -1107,7 +1416,6 @@ function compressFileToBase64(file) {
   });
 }
 
-// ADD / EDIT ENTRY (EMPTY CATEGORY, EMPTY KITNA DIYA, NO TOTAL BILL, PARTY AUTO-SUGGEST)
 function openEntryModal(existing = null) {
   const sites = activeSites();
   if (!sites.length) return toast("Pehle ek Site banayein.", false);
