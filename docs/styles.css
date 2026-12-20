@@ -84,6 +84,7 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .form-grid { display: grid; gap: 12px; }
 .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .date-quick-row { display: flex; gap: 6px; align-items: center; }
+.qty-unit-row { display: grid; grid-template-columns: 1fr 125px; gap: 8px; }
 .radio-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .radio-pill { border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; background: var(--surface2); }
 .radio-pill input { accent-color: #0d9468; }

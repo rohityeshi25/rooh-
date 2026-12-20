@@ -27,6 +27,91 @@ const YOJANA_LEVELS = ["ZP स्तर", "ग्रा. पं. स्तर", 
 const WORK_MODES = ["मटेरियल सहित काम दिले", "आपण स्वतः"];
 const DEFAULT_FIRM = "Rahul Mahale";
 
+// AUTO UNIT MAPPING PER CATEGORY
+const CATEGORY_UNIT_MAP = {
+  "रेती (Reti)": { def: "Trip", ph: "e.g. 4", opts: ["Trip", "Brass", "Tractor", "Hyva", "Bag"] },
+  "खड़ी (Khadi)": { def: "Trip", ph: "e.g. 3", opts: ["Trip", "Brass", "Tractor", "Hyva", "Ton"] },
+  "सीमेंट (Cement)": { def: "Bag", ph: "e.g. 50", opts: ["Bag", "Ton", "Kg"] },
+  "लोहा / सरिया (Steel)": { def: "Ton", ph: "e.g. 2", opts: ["Ton", "Kg", "Quintal", "Bundle", "Piece"] },
+  "ईंट / वीट (Bricks)": { def: "Nag", ph: "e.g. 5000", opts: ["Nag", "Trip", "Tractor", "Hazar"] },
+  "मुरुम (Murum)": { def: "Trip", ph: "e.g. 5", opts: ["Trip", "Brass", "Tractor", "Hyva"] },
+  "RMC (Ready-Mix Concrete)": { def: "Brass", ph: "e.g. 4", opts: ["Brass", "Cubic Meter", "Trip"] },
+  "वॉटरप्रूफिंग / केमिकल (Waterproofing)": { def: "Litre", ph: "e.g. 20", opts: ["Litre", "Kg", "Bucket", "Bag"] },
+  "ठेकेदार (Thekedar)": { def: "Sq.ft", ph: "e.g. 500", opts: ["Sq.ft", "Din", "Bill", "Kam"] },
+  "मिस्त्री / लेबर (Mistri)": { def: "Din", ph: "e.g. 5", opts: ["Din", "Hajiri", "Sq.ft"] },
+  "जूनियर इंजीनियर (Jr. Engineer)": { def: "Visit", ph: "e.g. 1", opts: ["Visit", "Din", "Mahina"] },
+  "साइट सुपरवाइज़र (Site Supervisor)": { def: "Din", ph: "e.g. 15", opts: ["Din", "Mahina"] },
+  "इंजीनियर / आर्किटेक्ट (Engineer)": { def: "Visit", ph: "e.g. 1", opts: ["Visit", "Map", "Mahina"] },
+  "वॉचमैन / गार्ड (Watchman)": { def: "Din", ph: "e.g. 30", opts: ["Din", "Mahina"] },
+  "प्लंबर (Plumber)": { def: "Point", ph: "e.g. 10", opts: ["Point", "Din", "Piece", "Ft"] },
+  "इलेक्ट्रीशियन (Electrician)": { def: "Point", ph: "e.g. 12", opts: ["Point", "Din", "Piece", "Bundle"] },
+  "पेंटर (Painter)": { def: "Litre", ph: "e.g. 20", opts: ["Litre", "Bucket", "Sq.ft", "Din"] },
+  "टाइल्स / मार्बल (Tiles & Marble)": { def: "Box", ph: "e.g. 25", opts: ["Box", "Sq.ft", "Nag"] },
+  "फैब्रिकेशन / वेल्डिंग (Fabrication)": { def: "Kg", ph: "e.g. 120", opts: ["Kg", "Sq.ft", "Piece", "Ft"] },
+  "सेंटरिंग / शटरिंग (Centering)": { def: "Sq.ft", ph: "e.g. 800", opts: ["Sq.ft", "Plate", "Din"] },
+  "प्लास्टर / POP (Plaster)": { def: "Sq.ft", ph: "e.g. 600", opts: ["Sq.ft", "Bag", "Din"] },
+  "फर्नीचर / कारपेंटर (Carpenter)": { def: "Sq.ft", ph: "e.g. 200", opts: ["Sq.ft", "Piece", "Din"] },
+  "JCB / मशीनरी / क्रेन (Machinery)": { def: "Hours", ph: "e.g. 4", opts: ["Hours", "Din", "Trip"] },
+  "पेट्रोल / डीज़ल (Fuel)": { def: "Litre", ph: "e.g. 10", opts: ["Litre"] },
+  "ट्रांसपोर्ट / भाड़ा (Transport)": { def: "Trip", ph: "e.g. 2", opts: ["Trip", "Fera", "Km"] },
+  "बोरिंग / पानी टैंकर (Water)": { def: "Tanker", ph: "e.g. 3", opts: ["Tanker", "Trip", "Ft"] },
+  "पगार / साइट खर्च (Pagar / Kharch)": { def: "Din", ph: "e.g. 1", opts: ["Din", "Mahina", "Item"] },
+};
+const ALL_UNITS = [
+  "Bag", "Trip", "Brass", "Ton", "Kg", "Quintal", "Nag", "Hazar",
+  "Tractor", "Hyva", "Litre", "Bucket", "Box", "Sq.ft", "Ft",
+  "Cubic Meter", "Piece", "Bundle", "Plate", "Din", "Hajiri",
+  "Hours", "Tanker", "Point", "Visit", "Map", "Mahina", "Fera", "Km", "Bill", "Kam", "Item"
+];
+
+function getUnitConfig(cat) {
+  return CATEGORY_UNIT_MAP[cat] || { def: "", ph: "e.g. 10", opts: [] };
+}
+
+function normalizeUnitName(raw) {
+  if (!raw) return "";
+  const lower = raw.trim().toLowerCase().replace(/s$/, "");
+  const aliases = { bag:"Bag", trip:"Trip", bras:"Brass", brass:"Brass", ton:"Ton", tan:"Ton", tonne:"Ton", kg:"Kg", nag:"Nag", box:"Box", litr:"Litre", litre:"Litre", liter:"Litre", ltr:"Litre", hour:"Hours", hr:"Hours", din:"Din", tanker:"Tanker", sqft:"Sq.ft", "sq.ft":"Sq.ft", ft:"Ft" };
+  if (aliases[lower]) return aliases[lower];
+  const found = ALL_UNITS.find((u) => u.toLowerCase() === raw.trim().toLowerCase());
+  return found || raw.trim();
+}
+
+function parseEntryQtyUnit(entry) {
+  if (entry && entry.quantity !== undefined && entry.quantity !== null && String(entry.quantity).trim() !== "") {
+    return {
+      qty: String(entry.quantity).trim(),
+      unit: entry.unit || getUnitConfig(entry.category).def,
+      note: entry.note || ""
+    };
+  }
+  const detail = (entry?.detail || "").trim();
+  const defUnit = getUnitConfig(entry?.category).def;
+  if (!detail) return { qty: "", unit: defUnit, note: "" };
+
+  // Legacy detail like "50 bag", "4 trip reti", "40", "50 Bag · UltraTech"
+  const m = detail.match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z.]+)?(?:\s*[·\-–]\s*(.*)|\s+(.*))?$/);
+  if (m) {
+    const qty = m[1];
+    const maybeUnit = m[2] || "";
+    const rest = (m[3] || m[4] || "").trim();
+    if (!maybeUnit) {
+      return { qty, unit: defUnit, note: rest };
+    }
+    const norm = normalizeUnitName(maybeUnit);
+    if (ALL_UNITS.some((u) => u.toLowerCase() === norm.toLowerCase())) {
+      return { qty, unit: norm, note: rest };
+    }
+    return { qty, unit: defUnit, note: `${maybeUnit}${rest ? " " + rest : ""}`.trim() };
+  }
+  return { qty: "", unit: defUnit, note: detail };
+}
+
+function formatQtyNum(n) {
+  const r = Math.round(Number(n || 0) * 100) / 100;
+  return Number.isInteger(r) ? r.toLocaleString("en-IN") : r.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
 const state = {
   user: null,
   firmName: localStorage.getItem("sitekhata_firm") || DEFAULT_FIRM,
@@ -412,14 +497,21 @@ function renderLedger(root) {
     });
   }
 
+  // Category spend + total quantity by unit
   const catMap = new Map();
   entries.forEach((e) => {
-    const c = catMap.get(e.category) || { name: e.category, paid: 0, count: 0, cash: 0, online: 0 };
+    const c = catMap.get(e.category) || { name: e.category, paid: 0, count: 0, cash: 0, online: 0, units: {} };
     const amt = Number(e.paidAmount || 0);
     c.paid += amt;
     c.count += 1;
     if ((e.paymentMode || "CASH").toUpperCase() === "CASH") c.cash += amt;
     else c.online += amt;
+
+    const parsed = parseEntryQtyUnit(e);
+    const qNum = Number(parsed.qty || 0);
+    if (qNum > 0 && parsed.unit) {
+      c.units[parsed.unit] = (c.units[parsed.unit] || 0) + qNum;
+    }
     catMap.set(e.category, c);
   });
   const cats = [...catMap.values()].sort((a, b) => b.paid - a.paid);
@@ -508,13 +600,15 @@ function renderLedger(root) {
       <div class="grid-2">
         ${cats.length === 0 ? `<div class="card muted">Koi material/category entry nahi hai.</div>` : cats.map((c) => {
           const share = totalPaid > 0 ? Math.round((c.paid / totalPaid) * 100) : 0;
+          const qtyText = Object.entries(c.units).map(([u, v]) => `${formatQtyNum(v)} ${u}`).join(" · ");
           return `
             <div class="card">
               <div class="row" style="justify-content:space-between">
                 <b>${esc(c.name)}</b>
                 <span class="mono text-out">${inr(c.paid)}</span>
               </div>
-              <div class="muted" style="margin-top:4px">${c.count} entries · Cash ${inr(c.cash)} · Online ${inr(c.online)}</div>
+              ${qtyText ? `<div style="margin-top:6px"><span class="badge badge-paid">Total: ${esc(qtyText)}</span></div>` : ""}
+              <div class="muted" style="margin-top:6px">${c.count} entries · Cash ${inr(c.cash)} · Online ${inr(c.online)}</div>
               <div class="progress-bar"><div class="progress-fill" style="width:${share}%"></div></div>
               <div class="muted">${share}% of total spend</div>
             </div>`;
@@ -698,11 +792,14 @@ function exportCsv(entries, tag = "All") {
   const sorted = [...entries].sort((a, b) => (a.entryTimeMillis || 0) - (b.entryTimeMillis || 0));
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [
-    ["Date", "Site", "Sub-Site", "Category", "Party", "Detail", "Payment Mode", "Kitna Diya (INR)"],
-    ...sorted.map((e) => [
-      fmtDate(e.entryTimeMillis), e.siteName || "", e.subSiteName || "Main / General",
-      e.category || "", e.party || "", e.detail || "", e.paymentMode || "CASH", Number(e.paidAmount || 0)
-    ])
+    ["Date", "Site", "Sub-Site", "Category", "Party", "Quantity", "Unit", "Detail", "Payment Mode", "Kitna Diya (INR)"],
+    ...sorted.map((e) => {
+      const p = parseEntryQtyUnit(e);
+      return [
+        fmtDate(e.entryTimeMillis), e.siteName || "", e.subSiteName || "Main / General",
+        e.category || "", e.party || "", p.qty || "", p.qty ? p.unit : "", e.detail || "", e.paymentMode || "CASH", Number(e.paidAmount || 0)
+      ];
+    })
   ];
   const csv = "\uFEFF" + rows.map((r) => r.map(q).join(",")).join("\r\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -714,7 +811,7 @@ function exportCsv(entries, tag = "All") {
   toast("Excel (CSV) file download ho gayi!");
 }
 
-// SMART CUSTOMIZABLE PDF BUILDER MODAL (ALL DEFAULT + FULL CONTROL + PURI SITE OPTION)
+// SMART CUSTOMIZABLE PDF BUILDER MODAL
 function filterEntriesForPdf(cfg) {
   let list = activeEntries();
   if (cfg.siteId) list = list.filter((e) => e.siteId === cfg.siteId);
@@ -914,21 +1011,12 @@ function openPdfBuilderModal(preset = {}) {
   if ($("p-quick-fullsite")) {
     $("p-quick-fullsite").onclick = () => {
       cfg.siteId = currentSiteObj.id;
-      cfg.subSiteId = "";
-      cfg.party = "";
-      cfg.category = "";
-      cfg.mode = "ALL";
-      cfg.from = "";
-      cfg.to = "";
+      cfg.subSiteId = ""; cfg.party = ""; cfg.category = "";
+      cfg.mode = "ALL"; cfg.from = ""; cfg.to = "";
       headlineTouched = false;
-      $("p-site").value = cfg.siteId;
-      $("p-party").value = "";
-      $("p-cat").value = "";
-      $("p-mode").value = "ALL";
-      $("p-from").value = "";
-      $("p-to").value = "";
-      fillPdfSubs();
-      refreshPreview();
+      $("p-site").value = cfg.siteId; $("p-party").value = ""; $("p-cat").value = "";
+      $("p-mode").value = "ALL"; $("p-from").value = ""; $("p-to").value = "";
+      fillPdfSubs(); refreshPreview();
     };
   }
   $("p-quick-allsites").onclick = () => {
@@ -972,7 +1060,7 @@ function openPdfBuilderModal(preset = {}) {
   };
 }
 
-// CUSTOM A4 PDF RENDERER (NO BOTTOM TOTALS!)
+// CUSTOM A4 PDF RENDERER (NO BOTTOM TOTALS)
 function printPdfWithConfig(cfg) {
   const sorted = filterEntriesForPdf(cfg);
   if (!sorted.length) return toast("Print karne ke liye koi entry nahi hai.", false);
@@ -999,7 +1087,6 @@ function printPdfWithConfig(cfg) {
     cfg.mode !== "ALL" ? `Mode: ${cfg.mode}` : ""
   ].filter(Boolean).join(" | ");
 
-  // Top Project Header Box (Marathi layout for single Sub-Site, or Sub-Site Overview strip for Puri Site PDF)
   let projectBoxHtml = "";
   if (cfg.showProjectBox && !cfg.party) {
     if (selectedSub) {
@@ -1416,12 +1503,14 @@ function compressFileToBase64(file) {
   });
 }
 
+// ADD / EDIT ENTRY WITH AUTO-UNIT PER CATEGORY (Bag, Ton, Trip, Nag, Litre, Hours, Din...)
 function openEntryModal(existing = null) {
   const sites = activeSites();
   if (!sites.length) return toast("Pehle ek Site banayein.", false);
   const initSiteId = existing?.siteId || state.selectedSiteId || sites[0].id;
   const isKnownCat = existing ? DEFAULT_CATEGORIES.includes(existing.category) : true;
   const initCatVal = existing ? (isKnownCat ? existing.category : CUSTOM_CAT) : "";
+  const parsed = existing ? parseEntryQtyUnit(existing) : { qty: "", unit: "", note: "" };
   let newReceiptBase64 = null;
   let removeReceipt = false;
 
@@ -1474,12 +1563,27 @@ function openEntryModal(existing = null) {
         <input name="customCat" class="input" value="${esc(existing && !isKnownCat ? existing.category : "")}" placeholder="Category naam likhein" />
       </div>
       <div class="form-row-2">
-        <div><label class="lbl">Party / Person (Auto-Suggest)</label><input name="party" list="party-suggestions" class="input" value="${esc(existing?.party || "")}" placeholder="Supplier / Mistri name" /></div>
-        <div><label class="lbl">Detail / Note</label><input name="detail" class="input" value="${esc(existing?.detail || "")}" placeholder="e.g. 50 bag, 4 trip" /></div>
+        <div>
+          <label class="lbl">Quantity &amp; Unit (Auto)</label>
+          <div class="qty-unit-row">
+            <input type="number" step="any" min="0" name="qty" id="m-qty" class="input mono" value="${esc(parsed.qty)}" placeholder="e.g. 50" />
+            <select name="unit" id="m-unit" class="select"></select>
+          </div>
+        </div>
+        <div>
+          <label class="lbl">Party / Person (Auto-Suggest)</label>
+          <input name="party" list="party-suggestions" class="input" value="${esc(existing?.party || "")}" placeholder="Supplier / Mistri name" />
+        </div>
       </div>
-      <div>
-        <label class="lbl">Kitna Diya (₹) *</label>
-        <input type="number" min="1" name="paid" id="m-paid" class="input mono" value="${existing && existing.paidAmount ? existing.paidAmount : ""}" placeholder="Amount likhein" required />
+      <div class="form-row-2">
+        <div>
+          <label class="lbl">Kitna Diya (₹) *</label>
+          <input type="number" min="1" name="paid" id="m-paid" class="input mono" value="${existing && existing.paidAmount ? existing.paidAmount : ""}" placeholder="Amount likhein" required />
+        </div>
+        <div>
+          <label class="lbl">Extra Note (Optional)</label>
+          <input name="note" id="m-note" class="input" value="${esc(parsed.note)}" placeholder="e.g. UltraTech, 12mm, etc." />
+        </div>
       </div>
       <div>
         <label class="lbl">Receipt / Screenshot (Optional)</label>
@@ -1493,11 +1597,35 @@ function openEntryModal(existing = null) {
     const subs = activeSubSites(sId);
     $("m-sub").innerHTML = `<option value="">Main Site / General</option>` + subs.map((ss) => `<option value="${esc(ss.id)}" ${ss.id === preId ? "selected" : ""}>${esc(ss.name)}</option>`).join("");
   }
+
+  function fillUnitsForCategory(catVal, preUnit = null) {
+    const cfg = getUnitConfig(catVal);
+    const chosen = preUnit !== null ? preUnit : cfg.def;
+    const primary = cfg.opts.length ? cfg.opts : [];
+    const others = ALL_UNITS.filter((u) => !primary.includes(u));
+    let html = `<option value="">-- Unit --</option>`;
+    if (primary.length) {
+      html += `<optgroup label="Suggested">` + primary.map((u) => `<option value="${esc(u)}" ${chosen === u ? "selected" : ""}>${esc(u)}</option>`).join("") + `</optgroup>`;
+    }
+    html += `<optgroup label="All Units">` + others.map((u) => `<option value="${esc(u)}" ${chosen === u ? "selected" : ""}>${esc(u)}</option>`).join("") + `</optgroup>`;
+    if (chosen && !ALL_UNITS.includes(chosen) && !primary.includes(chosen)) {
+      html += `<option value="${esc(chosen)}" selected>${esc(chosen)}</option>`;
+    }
+    $("m-unit").innerHTML = html;
+    $("m-qty").placeholder = cfg.ph || "Quantity";
+  }
+
   fillSubs(initSiteId, existing?.subSiteId || state.selectedSubSiteId || "");
+  fillUnitsForCategory(initCatVal, existing ? parsed.unit : null);
+
   $("m-site").onchange = (e) => fillSubs(e.target.value, "");
   $("m-today").onclick = () => { $("m-date").value = toDateInput(Date.now()); };
   $("m-yest").onclick = () => { $("m-date").value = toDateInput(Date.now() - 86400000); };
-  $("m-cat").onchange = (e) => $("m-custom-wrap").classList.toggle("hidden", e.target.value !== CUSTOM_CAT);
+  $("m-cat").onchange = (e) => {
+    const val = e.target.value;
+    $("m-custom-wrap").classList.toggle("hidden", val !== CUSTOM_CAT);
+    fillUnitsForCategory(val, null);
+  };
   if ($("m-wa-btn")) $("m-wa-btn").onclick = () => openWhatsAppSlip(existing.id);
   if ($("m-rm-pic")) $("m-rm-pic").onclick = () => { removeReceipt = true; newReceiptBase64 = null; toast("Photo save karne par hat jayegi."); };
   $("m-file").onchange = async (e) => {
@@ -1524,6 +1652,21 @@ function openEntryModal(existing = null) {
     const paidAmt = Math.max(0, Math.round(Number(fd.get("paid") || 0)));
     if (paidAmt <= 0) return toast("Kitna Diya ₹0 se zyada hona chahiye.", false);
 
+    let qtyStr = (fd.get("qty") || "").trim();
+    let unitStr = (fd.get("unit") || "").trim();
+    let noteStr = (fd.get("note") || "").trim();
+
+    // Fallback: agar client galti se Extra Note mein sirf number (e.g. "50") likh de aur Qty khali chhod de
+    if (!qtyStr && /^\d+(\.\d+)?$/.test(noteStr)) {
+      qtyStr = noteStr;
+      noteStr = "";
+      if (!unitStr) unitStr = getUnitConfig(selectedCat).def;
+    }
+
+    const qtyNum = qtyStr ? Number(qtyStr) : 0;
+    const qtyLabel = qtyNum > 0 ? `${qtyStr}${unitStr ? " " + unitStr : ""}` : "";
+    const detailFinal = [qtyLabel, noteStr].filter(Boolean).join(" · ");
+
     const pickedDate = new Date(fd.get("date") + "T12:00:00").getTime();
     const entryTimeMillis = Math.min(pickedDate, Date.now());
     const hasReceipt = removeReceipt ? false : (newReceiptBase64 ? true : Boolean(existing?.hasReceipt || existing?.receiptImageBase64));
@@ -1543,7 +1686,10 @@ function openEntryModal(existing = null) {
         subSiteName: subName,
         category: cat,
         party: (fd.get("party") || "").trim() || "Supplier",
-        detail: (fd.get("detail") || "").trim(),
+        quantity: qtyNum > 0 ? qtyNum : null,
+        unit: qtyNum > 0 ? unitStr : "",
+        note: noteStr,
+        detail: detailFinal,
         entryType: "PAYMENT",
         billAmount: 0,
         paidAmount: paidAmt,
