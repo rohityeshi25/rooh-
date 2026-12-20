@@ -23,9 +23,13 @@ const DEFAULT_CATEGORIES = [
   "पगार / साइट खर्च (Pagar / Kharch)"
 ];
 const CUSTOM_CAT = "अन्य / कस्टम (Other)";
+const YOJANA_LEVELS = ["ZP स्तर", "ग्रा. पं. स्तर", "पं. स. स्तर"];
+const WORK_MODES = ["मटेरियल सहित काम दिले", "आपण स्वतः"];
+const DEFAULT_FIRM = "Rahul Mahale";
 
 const state = {
   user: null,
+  firmName: localStorage.getItem("sitekhata_firm") || DEFAULT_FIRM,
   view: "home",
   sitesRaw: [],
   subSitesRaw: [],
@@ -36,7 +40,8 @@ const state = {
   homeSearch: "",
   historySiteId: "",
   historySubSiteId: "",
-  historyType: "ALL",
+  historyParty: "",
+  historyMode: "ALL",
   historySearch: "",
   historyFrom: "",
   historyTo: "",
@@ -55,6 +60,23 @@ const toDateInput = (ms) => {
   const d = new Date(ms || Date.now());
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 };
+
+function setSync(status) {
+  const el = $("sync-pill");
+  if (!el) return;
+  if (!navigator.onLine || status === "offline") {
+    el.className = "sync-pill offline";
+    el.textContent = "● Offline";
+  } else if (status === "syncing") {
+    el.className = "sync-pill syncing";
+    el.textContent = "● Syncing...";
+  } else {
+    el.className = "sync-pill synced";
+    el.textContent = "● Synced";
+  }
+}
+window.addEventListener("online", () => setSync("synced"));
+window.addEventListener("offline", () => setSync("offline"));
 
 function toast(msg, ok = true) {
   const el = $("toast");
@@ -105,6 +127,7 @@ $("btn-google-login").onclick = async () => {
   }
 };
 $("btn-logout").onclick = () => signOut(auth);
+$("btn-firm-settings").onclick = openFirmModal;
 
 function clearListeners() {
   state.unsubs.forEach((u) => { try { u(); } catch {} });
@@ -122,24 +145,36 @@ onAuthStateChanged(auth, (user) => {
   $("auth-screen").classList.add("hidden");
   $("app-shell").classList.remove("hidden");
   $("user-email").textContent = user.email || user.displayName || user.uid;
+  $("firm-subtitle").textContent = state.firmName;
+  setSync("syncing");
 
   const uid = user.uid;
   state.unsubs.push(
+    onSnapshot(doc(db, "users", uid), (snap) => {
+      if (snap.exists() && snap.data()?.firmName) {
+        state.firmName = snap.data().firmName;
+        localStorage.setItem("sitekhata_firm", state.firmName);
+        $("firm-subtitle").textContent = state.firmName;
+      }
+    }),
     onSnapshot(collection(db, "users", uid, "sites"), (snap) => {
       state.sitesRaw = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       if (!state.selectedSiteId || !activeSites().some((s) => s.id === state.selectedSiteId)) {
         state.selectedSiteId = activeSites()[0]?.id || null;
       }
+      setSync("synced");
       render();
-    }, (e) => toast(e.message, false)),
+    }, (e) => { setSync("offline"); toast(e.message, false); }),
     onSnapshot(collection(db, "users", uid, "sub_sites"), (snap) => {
       state.subSitesRaw = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setSync("synced");
       render();
-    }, (e) => toast(e.message, false)),
+    }, (e) => { setSync("offline"); toast(e.message, false); }),
     onSnapshot(collection(db, "users", uid, "entries"), (snap) => {
       state.entriesRaw = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.entryTimeMillis || 0) - (a.entryTimeMillis || 0));
+      setSync("synced");
       render();
-    }, (e) => toast(e.message, false))
+    }, (e) => { setSync("offline"); toast(e.message, false); })
   );
 });
 
@@ -157,6 +192,53 @@ const activeEntries = () => {
 };
 const deletedEntries = () => state.entriesRaw.filter((e) => isDel(e));
 
+function getAllParties() {
+  const map = new Map();
+  activeEntries().forEach((e) => {
+    const p = (e.party || "").trim();
+    if (p && !map.has(p.toLowerCase())) map.set(p.toLowerCase(), p);
+  });
+  activeSubSites().forEach((ss) => {
+    const m = (ss.mistriName || "").trim();
+    if (m && !map.has(m.toLowerCase())) map.set(m.toLowerCase(), m);
+  });
+  return [...map.values()].sort((a, b) => a.localeCompare(b));
+}
+
+function updatePartyDatalist() {
+  const dl = $("party-suggestions");
+  if (!dl) return;
+  dl.innerHTML = getAllParties().map((p) => `<option value="${esc(p)}"></option>`).join("");
+}
+
+function calcTollAmount(ekun, pct) {
+  const e = Number(ekun || 0);
+  const p = Number(pct || 0);
+  return e > 0 && p > 0 ? Math.round((e * p) / 100) : 0;
+}
+
+function calcCashOnline(entries) {
+  let cash = 0, online = 0;
+  entries.forEach((e) => {
+    const amt = Number(e.paidAmount || 0);
+    if ((e.paymentMode || "CASH").toUpperCase() === "CASH") cash += amt;
+    else online += amt;
+  });
+  return { cash, online };
+}
+
+function modeStripHtml(entries) {
+  const { cash, online } = calcCashOnline(entries);
+  return `
+    <div class="mode-strip">
+      <div><b>Payment Breakdown:</b> <span class="muted">(${entries.length} entries)</span></div>
+      <div class="row" style="gap:18px">
+        <span>Cash Diya: <b class="mono">${inr(cash)}</b></span>
+        <span>Online (UPI / Bank / Cheque): <b class="mono">${inr(online)}</b></span>
+      </div>
+    </div>`;
+}
+
 // Sidebar navigation
 document.querySelectorAll(".nav-item").forEach((btn) => {
   btn.onclick = () => {
@@ -168,6 +250,7 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
 $("btn-new-entry-side").onclick = () => openEntryModal();
 
 function render() {
+  updatePartyDatalist();
   const binCount = deletedSites().length + deletedSubSites().length + deletedEntries().length;
   $("bin-badge").textContent = binCount;
   const root = $("view-container");
@@ -180,24 +263,30 @@ function render() {
 // 1. ALL SITES HOME
 function renderHome(root) {
   const sites = activeSites();
+  const subSites = activeSubSites();
   const entries = activeEntries();
-  const totalBill = entries.reduce((a, e) => a + (e.billAmount || 0), 0);
-  const totalPaid = entries.reduce((a, e) => a + (e.paidAmount || 0), 0);
-  const totalBaaki = Math.max(0, totalBill - totalPaid);
+  const totalEkun = subSites.reduce((a, ss) => a + Number(ss.ekunAmount || 0), 0);
+  const totalPaid = entries.reduce((a, e) => a + Number(e.paidAmount || 0), 0);
+  const totalBaaki = totalEkun > 0 ? totalEkun - totalPaid : null;
   const q = state.homeSearch.trim().toLowerCase();
 
   const filteredSites = sites.filter((s) => !q || (s.name || "").toLowerCase().includes(q) || (s.shortCode || "").toLowerCase().includes(q));
 
-  // Party balances
+  // Party-wise summary (case-insensitive merge so gaurav & Gaurav combine cleanly)
   const partyMap = new Map();
   entries.forEach((e) => {
-    const k = `${e.siteId}|${e.category}|${e.party}`;
-    const cur = partyMap.get(k) || { party: e.party, siteName: e.siteName, category: e.category, bill: 0, paid: 0 };
-    cur.bill += e.billAmount || 0;
-    cur.paid += e.paidAmount || 0;
+    const raw = (e.party || "Unknown").trim();
+    const k = raw.toLowerCase();
+    const cur = partyMap.get(k) || { party: raw, sites: new Set(), count: 0, cash: 0, online: 0, paid: 0 };
+    cur.sites.add(e.siteName || "");
+    cur.count += 1;
+    const amt = Number(e.paidAmount || 0);
+    cur.paid += amt;
+    if ((e.paymentMode || "CASH").toUpperCase() === "CASH") cur.cash += amt;
+    else cur.online += amt;
     partyMap.set(k, cur);
   });
-  const parties = [...partyMap.values()].map((p) => ({ ...p, baaki: Math.max(0, p.bill - p.paid) })).filter((p) => p.baaki > 0).sort((a, b) => b.baaki - a.baaki);
+  const parties = [...partyMap.values()].sort((a, b) => b.paid - a.paid);
 
   root.innerHTML = `
     <div class="page-head">
@@ -208,41 +297,55 @@ function renderHome(root) {
       </div>
     </div>
     <div class="grid-3">
-      <div class="card"><div class="stat-label">Kul Baaki (All Sites)</div><div class="stat-val mono text-warn">${inr(totalBaaki)}</div></div>
-      <div class="card"><div class="stat-label">Total Bill</div><div class="stat-val mono">${inr(totalBill)}</div></div>
+      <div class="card">
+        <div class="stat-label">Kul Baaki (Sub-Sites Budget)</div>
+        <div class="stat-val mono ${totalBaaki === null ? "muted" : (totalBaaki < 0 ? "text-danger" : (totalBaaki > 0 ? "text-warn" : "text-success"))}">
+          ${totalBaaki === null ? "-" : (totalBaaki < 0 ? `Over ${inr(Math.abs(totalBaaki))}` : inr(totalBaaki))}
+        </div>
+      </div>
+      <div class="card"><div class="stat-label">Total Ekun Amount (Sub-Sites)</div><div class="stat-val mono">${totalEkun > 0 ? inr(totalEkun) : "-"}</div></div>
       <div class="card"><div class="stat-label">Total Diya (Paid)</div><div class="stat-val mono text-out">${inr(totalPaid)}</div></div>
     </div>
+    ${modeStripHtml(entries)}
+
     <h3 style="margin:0 0 12px">Aapki Sites (${filteredSites.length})</h3>
     <div class="grid-2" style="margin-bottom:24px">
-      ${filteredSites.length === 0 ? `<div class="card muted">Koi site nahi mili. "+ New Site" se banayein.</div>` : filteredSites.map((s) => {
+      ${filteredSites.length === 0 ? `<div class="card muted">Koi site nahi hai. "+ New Site" se shuru karein.</div>` : filteredSites.map((s) => {
         const se = entries.filter((e) => e.siteId === s.id);
-        const sb = se.reduce((a, e) => a + (e.billAmount || 0), 0);
-        const sp = se.reduce((a, e) => a + (e.paidAmount || 0), 0);
-        const bk = Math.max(0, sb - sp);
-        const subCount = activeSubSites(s.id).length;
+        const sSubs = activeSubSites(s.id);
+        const sEkun = sSubs.reduce((a, ss) => a + Number(ss.ekunAmount || 0), 0);
+        const sp = se.reduce((a, e) => a + Number(e.paidAmount || 0), 0);
+        const bk = sEkun > 0 ? sEkun - sp : null;
         return `
           <div class="card site-card" data-open-site="${esc(s.id)}">
             <div class="row" style="justify-content:space-between;margin-bottom:8px">
               <div>
                 <div style="font-weight:700;font-size:16px">${esc(s.name)}</div>
-                <div class="muted">${esc(s.shortCode || s.name)} · ${se.length} entries${subCount ? ` · ${subCount} sub-sites` : ""}</div>
+                <div class="muted">${esc(s.shortCode || s.name)} · ${se.length} entries${sSubs.length ? ` · ${sSubs.length} sub-sites` : ""}</div>
               </div>
-              <div class="mono ${bk > 0 ? "text-warn" : "text-success"}" style="font-size:16px">${inr(bk)}</div>
+              <div class="mono ${bk === null ? "muted" : (bk < 0 ? "text-danger" : (bk > 0 ? "text-warn" : "text-success"))}" style="font-size:16px">
+                ${bk === null ? "-" : (bk < 0 ? `Over ${inr(Math.abs(bk))}` : inr(bk))}
+              </div>
             </div>
-            <div class="muted">Bill ${inr(sb)} · Diya ${inr(sp)}</div>
+            <div class="muted">${sEkun > 0 ? `Ekun ${inr(sEkun)} · ` : ""}Diya ${inr(sp)}</div>
           </div>`;
       }).join("")}
     </div>
-    <h3 style="margin:0 0 12px">Party / Naam Baaki (${parties.length})</h3>
+
+    <h3 style="margin:0 0 12px">Party / Mistri Wise Total Diya (${parties.length})</h3>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Party</th><th>Site</th><th>Category</th><th>Bill</th><th>Paid</th><th>Baaki</th></tr></thead>
+        <thead><tr><th>Party / Mistri</th><th>Sites</th><th>Entries</th><th>Cash</th><th>Online</th><th>Total Diya</th><th>PDF</th></tr></thead>
         <tbody>
-          ${parties.length === 0 ? `<tr><td colspan="6" class="muted">Koi baaki pending nahi hai.</td></tr>` : parties.map((p) => `
+          ${parties.length === 0 ? `<tr><td colspan="7" class="muted">Abhi koi payment entry nahi hai.</td></tr>` : parties.map((p) => `
             <tr>
-              <td><b>${esc(p.party)}</b></td><td>${esc(p.siteName)}</td><td>${esc(p.category)}</td>
-              <td class="mono">${inr(p.bill)}</td><td class="mono text-out">${inr(p.paid)}</td>
-              <td class="mono text-warn">${inr(p.baaki)}</td>
+              <td><b>${esc(p.party)}</b></td>
+              <td class="muted">${esc([...p.sites].filter(Boolean).join(", "))}</td>
+              <td>${p.count}</td>
+              <td class="mono">${inr(p.cash)}</td>
+              <td class="mono">${inr(p.online)}</td>
+              <td class="mono text-out">${inr(p.paid)}</td>
+              <td><button class="btn btn-outline btn-sm" data-party-pdf="${esc(p.party)}">Statement</button></td>
             </tr>`).join("")}
         </tbody>
       </table>
@@ -259,6 +362,16 @@ function renderHome(root) {
       render();
     };
   });
+  root.querySelectorAll("[data-party-pdf]").forEach((el) => {
+    el.onclick = () => {
+      state.historyParty = el.dataset.partyPdf;
+      state.historySiteId = "";
+      state.historySubSiteId = "";
+      state.view = "history";
+      document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === "history"));
+      render();
+    };
+  });
 }
 
 // 2. SITE LEDGER
@@ -271,22 +384,71 @@ function renderLedger(root) {
   }
   state.selectedSiteId = site.id;
   const subSites = activeSubSites(site.id);
-  if (state.selectedSubSiteId && !subSites.some((ss) => ss.id === state.selectedSubSiteId)) state.selectedSubSiteId = null;
+  const selectedSub = subSites.find((ss) => ss.id === state.selectedSubSiteId) || null;
+  if (!selectedSub) state.selectedSubSiteId = null;
 
-  const entries = activeEntries().filter((e) => e.siteId === site.id && (!state.selectedSubSiteId || e.subSiteId === state.selectedSubSiteId));
-  const totalBill = entries.reduce((a, e) => a + (e.billAmount || 0), 0);
-  const totalPaid = entries.reduce((a, e) => a + (e.paidAmount || 0), 0);
-  const totalBaaki = Math.max(0, totalBill - totalPaid);
+  const entries = activeEntries().filter((e) => e.siteId === site.id && (!selectedSub || e.subSiteId === selectedSub.id));
+  const totalEkun = selectedSub
+    ? Number(selectedSub.ekunAmount || 0)
+    : subSites.reduce((a, ss) => a + Number(ss.ekunAmount || 0), 0);
+  const totalPaid = entries.reduce((a, e) => a + Number(e.paidAmount || 0), 0);
+  const totalBaaki = totalEkun > 0 ? totalEkun - totalPaid : null;
 
-  // Category summaries
+  // Running balance map (chronological oldest -> newest) ONLY when a specific Sub-Site has Ekun Amount set
+  const runningMap = new Map();
+  if (selectedSub && totalEkun > 0) {
+    let rem = totalEkun;
+    [...entries].sort((a, b) => (a.entryTimeMillis || 0) - (b.entryTimeMillis || 0)).forEach((e) => {
+      rem -= Number(e.paidAmount || 0);
+      runningMap.set(e.id, rem);
+    });
+  }
+
+  // Category spend summaries
   const catMap = new Map();
   entries.forEach((e) => {
-    const c = catMap.get(e.category) || { name: e.category, bill: 0, paid: 0, lastParty: e.party };
-    c.bill += e.billAmount || 0;
-    c.paid += e.paidAmount || 0;
+    const c = catMap.get(e.category) || { name: e.category, paid: 0, count: 0, cash: 0, online: 0 };
+    const amt = Number(e.paidAmount || 0);
+    c.paid += amt;
+    c.count += 1;
+    if ((e.paymentMode || "CASH").toUpperCase() === "CASH") c.cash += amt;
+    else c.online += amt;
     catMap.set(e.category, c);
   });
-  const cats = [...catMap.values()].map((c) => ({ ...c, baaki: Math.max(0, c.bill - c.paid), pct: c.bill > 0 ? Math.min(100, Math.round((c.paid / c.bill) * 100)) : 100 }));
+  const cats = [...catMap.values()].sort((a, b) => b.paid - a.paid);
+
+  // Sub-site info + budget alert HTML
+  let subCardHtml = "";
+  if (selectedSub) {
+    const pct = totalEkun > 0 ? Math.round((totalPaid / totalEkun) * 100) : 0;
+    const tollAmt = calcTollAmount(selectedSub.ekunAmount, selectedSub.tollPercent);
+    const barClass = pct > 100 ? "over" : (pct >= 80 ? "warn" : "");
+    const alertBadge = totalEkun > 0
+      ? (pct > 100
+          ? `<span class="badge badge-over">Budget Exceeded (+${inr(totalPaid - totalEkun)})</span>`
+          : (pct >= 80
+              ? `<span class="badge badge-due">Budget Alert (${pct}% Used)</span>`
+              : `<span class="badge badge-paid">${pct}% Paid</span>`))
+      : `<span class="badge badge-sub">Budget Set Nahi Hai</span>`;
+
+    subCardHtml = `
+      <div class="project-card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <div style="font-weight:700;font-size:15px">${esc(site.name)} — ${esc(selectedSub.name)}</div>
+          ${alertBadge}
+        </div>
+        <div class="project-meta">
+          ${selectedSub.yojanaLevel ? `<span>स्तर: <b>${esc(selectedSub.yojanaLevel)}</b></span>` : ""}
+          ${selectedSub.yojanaName ? `<span>योजना: <b>${esc(selectedSub.yojanaName)}</b></span>` : ""}
+          ${selectedSub.workName ? `<span>काम: <b>${esc(selectedSub.workName)}</b></span>` : ""}
+          ${selectedSub.workDetail ? `<span>तपशील: <b>${esc(selectedSub.workDetail)}</b></span>` : ""}
+          ${Number(selectedSub.tollPercent || 0) > 0 ? `<span>Toll: <b class="mono">${selectedSub.tollPercent}%${tollAmt > 0 ? ` (${inr(tollAmt)})` : ""}</b></span>` : ""}
+          ${selectedSub.mistriName ? `<span>मिस्त्री / ठेकेदार: <b>${esc(selectedSub.mistriName)}</b></span>` : ""}
+          ${selectedSub.workMode ? `<span>प्रकार: <b>${esc(selectedSub.workMode)}</b></span>` : ""}
+        </div>
+        ${totalEkun > 0 ? `<div class="progress-bar"><div class="progress-fill ${barClass}" style="width:${Math.min(100, pct)}%"></div></div>` : ""}
+      </div>`;
+  }
 
   root.innerHTML = `
     <div class="page-head">
@@ -300,19 +462,33 @@ function renderLedger(root) {
     </div>
 
     <div class="chips">
-      <button class="chip ${!state.selectedSubSiteId ? "active" : ""}" data-sub="">All</button>
+      <button class="chip ${!selectedSub ? "active" : ""}" data-sub="">All</button>
       ${subSites.map((ss) => `
-        <button class="chip ${state.selectedSubSiteId === ss.id ? "active" : ""}" data-sub="${esc(ss.id)}">${esc(ss.name)}</button>
-        ${state.selectedSubSiteId === ss.id ? `<button class="btn btn-danger btn-sm" id="btn-del-sub" data-id="${esc(ss.id)}">Delete Sub-Site</button>` : ""}
+        <button class="chip ${selectedSub?.id === ss.id ? "active" : ""}" data-sub="${esc(ss.id)}">${esc(ss.name)}</button>
       `).join("")}
       <button class="chip" id="btn-add-sub">+ Add Sub-Site</button>
+      ${selectedSub ? `
+        <button class="btn btn-outline btn-sm" id="btn-edit-sub">Edit Sub-Site</button>
+        <button class="btn btn-danger btn-sm" id="btn-del-sub">Delete Sub-Site</button>
+      ` : ""}
     </div>
 
+    ${subCardHtml}
+
     <div class="grid-3">
-      <div class="card"><div class="stat-label">Kitna Baaki (Pending)</div><div class="stat-val mono ${totalBaaki > 0 ? "text-warn" : "text-success"}">${inr(totalBaaki)}</div></div>
-      <div class="card"><div class="stat-label">Total Bill</div><div class="stat-val mono">${inr(totalBill)}</div></div>
+      <div class="card">
+        <div class="stat-label">Kitna Baaki (Pending)</div>
+        <div class="stat-val mono ${totalBaaki === null ? "muted" : (totalBaaki < 0 ? "text-danger" : (totalBaaki > 0 ? "text-warn" : "text-success"))}">
+          ${totalBaaki === null ? "-" : (totalBaaki < 0 ? `Over ${inr(Math.abs(totalBaaki))}` : inr(totalBaaki))}
+        </div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Total Ekun Amount ${selectedSub ? `(${esc(selectedSub.name)})` : "(All Sub-Sites)"}</div>
+        <div class="stat-val mono">${totalEkun > 0 ? inr(totalEkun) : "-"}</div>
+      </div>
       <div class="card"><div class="stat-label">Kitna Diya (Paid)</div><div class="stat-val mono text-out">${inr(totalPaid)}</div></div>
     </div>
+    ${modeStripHtml(entries)}
 
     <div class="chips">
       <button class="chip ${state.ledgerTab === "entries" ? "active" : ""}" data-ltab="entries">Daily Entries (${entries.length})</button>
@@ -321,40 +497,42 @@ function renderLedger(root) {
 
     ${state.ledgerTab === "materials" ? `
       <div class="grid-2">
-        ${cats.length === 0 ? `<div class="card muted">Koi material/category entry nahi hai.</div>` : cats.map((c) => `
-          <div class="card">
-            <div class="row" style="justify-content:space-between">
-              <b>${esc(c.name)}</b>
-              <span class="badge ${c.baaki > 0 ? "badge-due" : "badge-paid"}">${c.baaki > 0 ? "Baaki Hai" : "Paid"}</span>
-            </div>
-            <div class="muted" style="margin-top:4px">Bill ${inr(c.bill)} · Diya ${inr(c.paid)}</div>
-            <div class="progress-bar"><div class="progress-fill ${c.baaki === 0 ? "done" : ""}" style="width:${c.pct}%"></div></div>
-            <div class="row" style="justify-content:space-between">
-              <span class="muted">${c.pct}% paid · Baaki <b class="mono">${inr(c.baaki)}</b></span>
-              ${c.baaki > 0 ? `<button class="btn btn-success btn-sm" data-pay-cat="${esc(c.name)}" data-pay-amt="${c.baaki}" data-pay-party="${esc(c.lastParty)}">Pay Baaki</button>` : ""}
-            </div>
-          </div>`).join("")}
+        ${cats.length === 0 ? `<div class="card muted">Koi material/category entry nahi hai.</div>` : cats.map((c) => {
+          const share = totalPaid > 0 ? Math.round((c.paid / totalPaid) * 100) : 0;
+          return `
+            <div class="card">
+              <div class="row" style="justify-content:space-between">
+                <b>${esc(c.name)}</b>
+                <span class="mono text-out">${inr(c.paid)}</span>
+              </div>
+              <div class="muted" style="margin-top:4px">${c.count} entries · Cash ${inr(c.cash)} · Online ${inr(c.online)}</div>
+              <div class="progress-bar"><div class="progress-fill" style="width:${share}%"></div></div>
+              <div class="muted">${share}% of total spend</div>
+            </div>`;
+        }).join("")}
       </div>
     ` : `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Date</th><th>Category / Party</th><th>Sub-Site</th><th>Mode</th><th>Bill</th><th>Diya</th><th>Baaki</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Date</th><th>Category / Party</th><th>Sub-Site</th><th>Mode</th><th>Kitna Diya</th><th>Baaki</th><th>Actions</th></tr></thead>
           <tbody>
-            ${entries.length === 0 ? `<tr><td colspan="8" class="muted">Abhi koi entry nahi hai.</td></tr>` : entries.map((e) => {
-              const bk = Math.max(0, (e.billAmount || 0) - (e.paidAmount || 0));
+            ${entries.length === 0 ? `<tr><td colspan="7" class="muted">Abhi koi entry nahi hai.</td></tr>` : entries.map((e) => {
               const hasPic = e.hasReceipt || (e.receiptImageBase64 && e.receiptImageBase64.length > 0);
+              const rb = runningMap.has(e.id) ? runningMap.get(e.id) : null;
               return `
                 <tr>
                   <td class="mono">${fmtDate(e.entryTimeMillis)}</td>
                   <td><b>${esc(e.category)}</b><div class="muted">${esc(e.party)}${e.detail ? " · " + esc(e.detail) : ""}</div></td>
                   <td><span class="badge badge-sub">${esc(e.subSiteName || "Main / General")}</span></td>
                   <td>${esc(e.paymentMode || "CASH")}</td>
-                  <td class="mono">${e.billAmount ? inr(e.billAmount) : "-"}</td>
-                  <td class="mono text-out">${e.paidAmount ? inr(e.paidAmount) : "-"}</td>
-                  <td class="mono ${bk > 0 ? "text-warn" : "text-success"}">${inr(bk)}</td>
+                  <td class="mono text-out">${inr(e.paidAmount || 0)}</td>
+                  <td class="mono ${rb === null ? "muted" : (rb < 0 ? "text-danger" : (rb > 0 ? "text-warn" : "text-success"))}">
+                    ${rb === null ? "-" : (rb < 0 ? `Over ${inr(Math.abs(rb))}` : inr(rb))}
+                  </td>
                   <td>
                     <div class="row" style="gap:6px">
                       ${hasPic ? `<button class="btn btn-outline btn-sm" data-view-pic="${esc(e.id)}">Photo</button>` : ""}
+                      <button class="btn btn-wa btn-sm" data-wa-entry="${esc(e.id)}">WA</button>
                       <button class="btn btn-outline btn-sm" data-edit-entry="${esc(e.id)}">Edit</button>
                       <button class="btn btn-danger btn-sm" data-del-entry="${esc(e.id)}">Delete</button>
                     </div>
@@ -368,27 +546,30 @@ function renderLedger(root) {
 
   $("ledger-site-select").onchange = (e) => { state.selectedSiteId = e.target.value; state.selectedSubSiteId = null; render(); };
   $("btn-ledger-add").onclick = () => openEntryModal();
-  $("btn-add-sub").onclick = () => openCreateSubSiteModal(site.id);
+  $("btn-add-sub").onclick = () => openSubSiteModal(site.id, null);
   $("btn-del-site").onclick = () => softDelete("sites", site.id, `Site "${site.name}" ko Recycle Bin mein bhejein?`);
-  const delSubBtn = $("btn-del-sub");
-  if (delSubBtn) delSubBtn.onclick = () => softDelete("sub_sites", delSubBtn.dataset.id, "Is Sub-Site ko Recycle Bin mein bhejein?");
+  if ($("btn-edit-sub")) $("btn-edit-sub").onclick = () => openSubSiteModal(site.id, selectedSub);
+  if ($("btn-del-sub")) $("btn-del-sub").onclick = () => softDelete("sub_sites", selectedSub.id, `Sub-Site "${selectedSub.name}" ko Recycle Bin mein bhejein?`);
 
   root.querySelectorAll("[data-sub]").forEach((b) => b.onclick = () => { state.selectedSubSiteId = b.dataset.sub || null; render(); });
   root.querySelectorAll("[data-ltab]").forEach((b) => b.onclick = () => { state.ledgerTab = b.dataset.ltab; render(); });
   root.querySelectorAll("[data-edit-entry]").forEach((b) => b.onclick = () => openEntryModal(state.entriesRaw.find((x) => x.id === b.dataset.editEntry)));
   root.querySelectorAll("[data-del-entry]").forEach((b) => b.onclick = () => softDelete("entries", b.dataset.delEntry, "Is entry ko Recycle Bin mein bhejein?"));
   root.querySelectorAll("[data-view-pic]").forEach((b) => b.onclick = () => openReceiptModal(b.dataset.viewPic));
-  root.querySelectorAll("[data-pay-cat]").forEach((b) => b.onclick = () => openPayModal(site, b.dataset.payCat, Number(b.dataset.payAmt), b.dataset.payParty));
+  root.querySelectorAll("[data-wa-entry]").forEach((b) => b.onclick = () => openWhatsAppSlip(b.dataset.waEntry));
 }
 
-// 3. FULL HISTORY & PRINT / PDF
+// 3. FULL HISTORY, PARTY-WISE PDF & EXCEL CSV
 function renderHistory(root) {
   const sites = activeSites();
   const subSites = state.historySiteId ? activeSubSites(state.historySiteId) : [];
+  const allParties = getAllParties();
+
   let list = activeEntries();
   if (state.historySiteId) list = list.filter((e) => e.siteId === state.historySiteId);
   if (state.historySubSiteId) list = list.filter((e) => e.subSiteId === state.historySubSiteId);
-  if (state.historyType !== "ALL") list = list.filter((e) => e.entryType === state.historyType);
+  if (state.historyParty) list = list.filter((e) => (e.party || "").trim().toLowerCase() === state.historyParty.toLowerCase());
+  if (state.historyMode !== "ALL") list = list.filter((e) => (e.paymentMode || "CASH").toUpperCase() === state.historyMode);
   if (state.historyFrom) {
     const f = new Date(state.historyFrom + "T00:00:00").getTime();
     list = list.filter((e) => (e.entryTimeMillis || 0) >= f);
@@ -400,56 +581,77 @@ function renderHistory(root) {
   const q = state.historySearch.trim().toLowerCase();
   if (q) list = list.filter((e) => `${e.party} ${e.category} ${e.detail} ${e.siteName} ${e.subSiteName || ""}`.toLowerCase().includes(q));
 
-  const totalBill = list.reduce((a, e) => a + (e.billAmount || 0), 0);
-  const totalPaid = list.reduce((a, e) => a + (e.paidAmount || 0), 0);
-  const totalBaaki = Math.max(0, totalBill - totalPaid);
+  // Sub-Site fixed budget for header / summary (disabled when filtering a single party)
+  let selectedSub = state.historySubSiteId ? subSites.find((ss) => ss.id === state.historySubSiteId) : null;
+  let totalEkun = 0;
+  if (!state.historyParty) {
+    if (selectedSub) totalEkun = Number(selectedSub.ekunAmount || 0);
+    else if (state.historySiteId) totalEkun = subSites.reduce((a, ss) => a + Number(ss.ekunAmount || 0), 0);
+    else totalEkun = activeSubSites().reduce((a, ss) => a + Number(ss.ekunAmount || 0), 0);
+  }
+  const totalPaid = list.reduce((a, e) => a + Number(e.paidAmount || 0), 0);
+  const totalBaaki = totalEkun > 0 ? totalEkun - totalPaid : null;
 
   root.innerHTML = `
     <div class="page-head">
       <h2>Full Hisab History &amp; PDF Report</h2>
-      <button id="btn-print-pdf" class="btn btn-success">Print / Save A4 PDF</button>
+      <div class="row">
+        <button id="btn-export-csv" class="btn btn-outline">Export Excel (CSV)</button>
+        <button id="btn-print-pdf" class="btn btn-success">Print / Save A4 PDF</button>
+      </div>
     </div>
     <div class="card" style="margin-bottom:16px">
       <div class="row">
-        <input id="h-search" class="input" style="width:200px" placeholder="Search party, work..." value="${esc(state.historySearch)}" />
-        <select id="h-site" class="select" style="width:180px">
+        <input id="h-search" class="input" style="width:185px" placeholder="Search party, work..." value="${esc(state.historySearch)}" />
+        <select id="h-site" class="select" style="width:165px">
           <option value="">All Sites</option>
           ${sites.map((s) => `<option value="${esc(s.id)}" ${state.historySiteId === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
         </select>
         ${state.historySiteId ? `
-          <select id="h-sub" class="select" style="width:170px">
+          <select id="h-sub" class="select" style="width:160px">
             <option value="">All Sub-Sites</option>
             ${subSites.map((ss) => `<option value="${esc(ss.id)}" ${state.historySubSiteId === ss.id ? "selected" : ""}>${esc(ss.name)}</option>`).join("")}
           </select>` : ""}
-        <select id="h-type" class="select" style="width:130px">
-          <option value="ALL" ${state.historyType === "ALL" ? "selected" : ""}>All Types</option>
-          <option value="BILL" ${state.historyType === "BILL" ? "selected" : ""}>Bills Only</option>
-          <option value="PAYMENT" ${state.historyType === "PAYMENT" ? "selected" : ""}>Payments Only</option>
+        <select id="h-party" class="select" style="width:165px">
+          <option value="">All Parties / Mistri</option>
+          ${allParties.map((p) => `<option value="${esc(p)}" ${state.historyParty.toLowerCase() === p.toLowerCase() ? "selected" : ""}>${esc(p)}</option>`).join("")}
         </select>
-        <input id="h-from" type="date" class="input" style="width:150px" value="${esc(state.historyFrom)}" />
-        <input id="h-to" type="date" class="input" style="width:150px" value="${esc(state.historyTo)}" />
+        <select id="h-mode" class="select" style="width:125px">
+          <option value="ALL" ${state.historyMode === "ALL" ? "selected" : ""}>All Modes</option>
+          ${["CASH","UPI","BANK","CHEQUE"].map((m) => `<option value="${m}" ${state.historyMode === m ? "selected" : ""}>${m}</option>`).join("")}
+        </select>
+        <input id="h-from" type="date" class="input" style="width:142px" value="${esc(state.historyFrom)}" />
+        <input id="h-to" type="date" class="input" style="width:142px" value="${esc(state.historyTo)}" />
       </div>
     </div>
+
     <div class="grid-3">
-      <div class="card"><div class="stat-label">Filtered Bill</div><div class="stat-val mono">${inr(totalBill)}</div></div>
-      <div class="card"><div class="stat-label">Filtered Paid</div><div class="stat-val mono text-out">${inr(totalPaid)}</div></div>
-      <div class="card"><div class="stat-label">Filtered Baaki</div><div class="stat-val mono text-warn">${inr(totalBaaki)}</div></div>
+      <div class="card"><div class="stat-label">${state.historyParty ? "Party Statement" : "Total Ekun Amount"}</div><div class="stat-val mono">${totalEkun > 0 ? inr(totalEkun) : (state.historyParty ? esc(state.historyParty) : "-")}</div></div>
+      <div class="card"><div class="stat-label">Filtered Diya (Paid)</div><div class="stat-val mono text-out">${inr(totalPaid)}</div></div>
+      <div class="card">
+        <div class="stat-label">Filtered Baaki</div>
+        <div class="stat-val mono ${totalBaaki === null ? "muted" : (totalBaaki < 0 ? "text-danger" : (totalBaaki > 0 ? "text-warn" : "text-success"))}">
+          ${totalBaaki === null ? "-" : (totalBaaki < 0 ? `Over ${inr(Math.abs(totalBaaki))}` : inr(totalBaaki))}
+        </div>
+      </div>
     </div>
+    ${modeStripHtml(list)}
+
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Date</th><th>Site / Sub-Site</th><th>Category &amp; Party</th><th>Mode</th><th>Bill</th><th>Paid</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Date</th><th>Site / Sub-Site</th><th>Category &amp; Party</th><th>Mode</th><th>Kitna Diya</th><th>Actions</th></tr></thead>
         <tbody>
-          ${list.length === 0 ? `<tr><td colspan="7" class="muted">Koi entry nahi mili.</td></tr>` : list.map((e) => `
+          ${list.length === 0 ? `<tr><td colspan="6" class="muted">Koi entry nahi mili.</td></tr>` : list.map((e) => `
             <tr>
               <td class="mono">${fmtDate(e.entryTimeMillis)}</td>
               <td><b>${esc(e.siteName)}</b><div class="muted">${esc(e.subSiteName || "Main / General")}</div></td>
               <td><b>${esc(e.category)}</b><div class="muted">${esc(e.party)}${e.detail ? " · " + esc(e.detail) : ""}</div></td>
               <td>${esc(e.paymentMode || "CASH")}</td>
-              <td class="mono">${e.billAmount ? inr(e.billAmount) : "-"}</td>
-              <td class="mono text-out">${e.paidAmount ? inr(e.paidAmount) : "-"}</td>
+              <td class="mono text-out">${inr(e.paidAmount || 0)}</td>
               <td>
                 <div class="row" style="gap:6px">
                   ${(e.hasReceipt || e.receiptImageBase64) ? `<button class="btn btn-outline btn-sm" data-view-pic="${esc(e.id)}">Photo</button>` : ""}
+                  <button class="btn btn-wa btn-sm" data-wa-entry="${esc(e.id)}">WA</button>
                   <button class="btn btn-outline btn-sm" data-edit-entry="${esc(e.id)}">Edit</button>
                   <button class="btn btn-danger btn-sm" data-del-entry="${esc(e.id)}">Delete</button>
                 </div>
@@ -462,42 +664,160 @@ function renderHistory(root) {
   $("h-search").oninput = (e) => { state.historySearch = e.target.value; renderHistory(root); };
   $("h-site").onchange = (e) => { state.historySiteId = e.target.value; state.historySubSiteId = ""; renderHistory(root); };
   if ($("h-sub")) $("h-sub").onchange = (e) => { state.historySubSiteId = e.target.value; renderHistory(root); };
-  $("h-type").onchange = (e) => { state.historyType = e.target.value; renderHistory(root); };
+  $("h-party").onchange = (e) => { state.historyParty = e.target.value; renderHistory(root); };
+  $("h-mode").onchange = (e) => { state.historyMode = e.target.value; renderHistory(root); };
   $("h-from").onchange = (e) => { state.historyFrom = e.target.value; renderHistory(root); };
   $("h-to").onchange = (e) => { state.historyTo = e.target.value; renderHistory(root); };
-  $("btn-print-pdf").onclick = () => printPdfStatement(list, totalBill, totalPaid, totalBaaki);
+  $("btn-print-pdf").onclick = () => printPdfStatement(list, totalEkun, totalPaid, totalBaaki, selectedSub);
+  $("btn-export-csv").onclick = () => exportCsv(list);
   root.querySelectorAll("[data-edit-entry]").forEach((b) => b.onclick = () => openEntryModal(state.entriesRaw.find((x) => x.id === b.dataset.editEntry)));
   root.querySelectorAll("[data-del-entry]").forEach((b) => b.onclick = () => softDelete("entries", b.dataset.delEntry, "Is entry ko Recycle Bin mein bhejein?"));
   root.querySelectorAll("[data-view-pic]").forEach((b) => b.onclick = () => openReceiptModal(b.dataset.viewPic));
+  root.querySelectorAll("[data-wa-entry]").forEach((b) => b.onclick = () => openWhatsAppSlip(b.dataset.waEntry));
 }
 
-function printPdfStatement(entries, totalBill, totalPaid, totalBaaki) {
+function exportCsv(entries) {
+  if (!entries.length) return toast("Export karne ke liye koi entry nahi hai.", false);
+  const sorted = [...entries].sort((a, b) => (a.entryTimeMillis || 0) - (b.entryTimeMillis || 0));
+  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [
+    ["Date", "Site", "Sub-Site", "Category", "Party", "Detail", "Payment Mode", "Kitna Diya (INR)"],
+    ...sorted.map((e) => [
+      fmtDate(e.entryTimeMillis), e.siteName || "", e.subSiteName || "Main / General",
+      e.category || "", e.party || "", e.detail || "", e.paymentMode || "CASH", Number(e.paidAmount || 0)
+    ])
+  ];
+  const csv = "\uFEFF" + rows.map((r) => r.map(q).join(",")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const tag = state.historyParty || (state.historySubSiteId ? "SubSite" : (state.historySiteId ? "Site" : "All"));
+  a.download = `SiteKhata_${tag.replace(/[^a-zA-Z0-9_-]/g, "_")}_${toDateInput(Date.now())}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast("Excel (CSV) file download ho gayi!");
+}
+
+// CUSTOM MARATHI/ENGLISH A4 PDF (NO BOTTOM TOTALS!)
+function printPdfStatement(entries, totalEkun, totalPaid, totalBaaki, selectedSub) {
   if (!entries.length) return toast("Print karne ke liye koi entry nahi hai.", false);
   const sorted = [...entries].sort((a, b) => (a.entryTimeMillis || 0) - (b.entryTimeMillis || 0));
-  const siteName = state.historySiteId ? (activeSites().find((s) => s.id === state.historySiteId)?.name || "Site") : "All Sites";
+  const siteObj = state.historySiteId ? activeSites().find((s) => s.id === state.historySiteId) : null;
+  const subForHeader = selectedSub || (siteObj && activeSubSites(siteObj.id).length === 1 ? activeSubSites(siteObj.id)[0] : null);
+
+  // Main Headline: Active Site / Sub-Site name instead of "SiteKhata"
+  let headline = `${state.firmName} — Hisab Statement`;
+  if (siteObj && selectedSub) headline = `${siteObj.name} — ${selectedSub.name}`;
+  else if (siteObj) headline = siteObj.name;
+  else if (state.historyParty) headline = `Party Statement — ${state.historyParty}`;
+
   const period = state.historyFrom || state.historyTo ? `${state.historyFrom || "Start"} to ${state.historyTo || "Today"}` : "Complete Statement";
+  const { cash, online } = calcCashOnline(sorted);
+
+  // Project Header Box matching handwritten layout
+  let projectBoxHtml = "";
+  if (subForHeader && !state.historyParty) {
+    const tollAmt = calcTollAmount(subForHeader.ekunAmount, subForHeader.tollPercent);
+    const tollDisplay = Number(subForHeader.tollPercent || 0) > 0
+      ? `${subForHeader.tollPercent}%${tollAmt > 0 ? ` (${inr(tollAmt)})` : ""}`
+      : "-";
+    const mode1Active = subForHeader.workMode === WORK_MODES[0];
+    const mode2Active = subForHeader.workMode === WORK_MODES[1];
+    projectBoxHtml = `
+      <div class="pdf-project-box">
+        <div class="pdf-project-top">
+          <div>
+            <div><b>गाव - Site:</b> ${esc(siteObj ? siteObj.name : "")}${subForHeader.name ? ` (${esc(subForHeader.name)})` : ""}</div>
+            <div style="margin-top:4px"><b>राज्यशासन - योजना:</b> ${esc(subForHeader.yojanaName || "-")}</div>
+            <div style="margin-top:3px"><b>स्तर:</b> ${esc(subForHeader.yojanaLevel || "ZP / ग्रा. पं. / पं. स.")}</div>
+          </div>
+          <div>
+            <div><b>काम / योजना:</b> ${esc(subForHeader.workName || "-")}</div>
+            <div style="margin-top:4px"><b>काम तपशील:</b> ${esc(subForHeader.workDetail || "-")}</div>
+            <div style="margin-top:3px"><b>Toll (%):</b> <span class="mono">${esc(tollDisplay)}</span></div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:11px;color:#475569">एकूण अमाऊंट</div>
+            <div class="mono" style="font-size:17px;color:#0f2537;margin-top:2px">${Number(subForHeader.ekunAmount || 0) > 0 ? inr(subForHeader.ekunAmount) : "-"}</div>
+          </div>
+        </div>
+        <div class="pdf-project-bot">
+          <div><b>मिस्त्री / ठेकेदार नाव:</b> ${esc(subForHeader.mistriName || "-")}</div>
+          <div>
+            <b>काम प्रकार:</b>
+            <span class="pdf-mode-tag ${mode1Active ? "active" : ""}">मटेरियल सहित काम दिले</span>
+            <span class="pdf-mode-tag ${mode2Active ? "active" : ""}">आपण स्वतः</span>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // Running balance per row only if single Sub-Site with Ekun Amount set and no party filter
+  const showRunning = Boolean(selectedSub && totalEkun > 0 && !state.historyParty);
+  let rem = totalEkun;
+
   $("print-area").innerHTML = `
-    <div style="border-bottom:3px solid #0f2537;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between">
-      <div><h2 style="margin:0;color:#0f2537">SiteKhata — Hisab-Kitab Statement</h2><div>Site: <b>${esc(siteName)}</b> | Period: ${esc(period)}</div></div>
-      <div style="text-align:right;font-size:12px">Generated: ${fmtDateTime(Date.now())}</div>
+    <div class="pdf-banner">
+      <div>
+        <div style="font-size:20px;font-weight:800;letter-spacing:0.3px">${esc(headline)}</div>
+        <div style="font-size:11px;opacity:0.9;margin-top:3px">
+          Period: ${esc(period)}${state.historyParty ? ` | Party: ${esc(state.historyParty)}` : ""}${state.historyMode !== "ALL" ? ` | Mode: ${esc(state.historyMode)}` : ""}
+        </div>
+      </div>
+      <div style="text-align:right;font-size:11px">
+        <div style="font-weight:700;font-size:13px">${esc(state.firmName)}</div>
+        <div style="opacity:0.85">Generated: ${fmtDateTime(Date.now())}</div>
+      </div>
     </div>
-    <div style="display:flex;gap:14px;margin-bottom:14px">
-      <div style="flex:1;border:1px solid #cbd5e1;padding:10px;border-radius:8px">Total Bill: <b class="mono">${inr(totalBill)}</b></div>
-      <div style="flex:1;border:1px solid #cbd5e1;padding:10px;border-radius:8px">Total Paid: <b class="mono">${inr(totalPaid)}</b></div>
-      <div style="flex:1;border:1px solid #cbd5e1;padding:10px;border-radius:8px">Balance Due: <b class="mono">${inr(totalBaaki)}</b></div>
+
+    ${projectBoxHtml}
+
+    <div class="pdf-summary-row">
+      <div class="pdf-sum-card">
+        <div style="font-size:10px;color:#475569">TOTAL EKUN AMOUNT</div>
+        <div class="mono" style="font-size:15px;margin-top:2px">${totalEkun > 0 ? inr(totalEkun) : "-"}</div>
+      </div>
+      <div class="pdf-sum-card">
+        <div style="font-size:10px;color:#475569">TOTAL DIYA (PAID)</div>
+        <div class="mono" style="font-size:15px;color:#b91c1c;margin-top:2px">${inr(totalPaid)}</div>
+        <div style="font-size:10px;color:#475569;margin-top:2px">Cash: ${inr(cash)} | Online: ${inr(online)}</div>
+      </div>
+      <div class="pdf-sum-card">
+        <div style="font-size:10px;color:#475569">KITNA BAAKI (PENDING)</div>
+        <div class="mono" style="font-size:15px;color:#c2410c;margin-top:2px">
+          ${totalBaaki === null ? "-" : (totalBaaki < 0 ? `Over ${inr(Math.abs(totalBaaki))}` : inr(totalBaaki))}
+        </div>
+      </div>
     </div>
+
     <table>
-      <thead><tr><th>Date</th><th>Site / Sub-Site</th><th>Party &amp; Detail</th><th>Work / Category</th><th>Mode</th><th>Bill</th><th>Paid</th></tr></thead>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Date</th>
+          <th>Site / Sub-Site</th>
+          <th>Party &amp; Detail</th>
+          <th>Work / Category</th>
+          <th>Mode</th>
+          <th>Kitna Diya</th>
+          ${showRunning ? "<th>Baaki</th>" : ""}
+        </tr>
+      </thead>
       <tbody>
-        ${sorted.map((e) => `
-          <tr>
-            <td>${fmtDate(e.entryTimeMillis)}</td>
-            <td>${esc(e.siteName)}${e.subSiteName ? " / " + esc(e.subSiteName) : ""}</td>
-            <td><b>${esc(e.party)}</b>${e.detail ? " — " + esc(e.detail) : ""}</td>
-            <td>${esc(e.category)}</td><td>${esc(e.paymentMode || "CASH")}</td>
-            <td class="mono">${e.billAmount ? inr(e.billAmount) : "-"}</td>
-            <td class="mono">${e.paidAmount ? inr(e.paidAmount) : "-"}</td>
-          </tr>`).join("")}
+        ${sorted.map((e, i) => {
+          if (showRunning) rem -= Number(e.paidAmount || 0);
+          return `
+            <tr>
+              <td>${i + 1}</td>
+              <td class="mono">${fmtDate(e.entryTimeMillis)}</td>
+              <td>${esc(e.siteName)}${e.subSiteName ? " / " + esc(e.subSiteName) : ""}</td>
+              <td><b>${esc(e.party)}</b>${e.detail ? " — " + esc(e.detail) : ""}</td>
+              <td>${esc(e.category)}</td>
+              <td>${esc(e.paymentMode || "CASH")}</td>
+              <td class="mono">${inr(e.paidAmount || 0)}</td>
+              ${showRunning ? `<td class="mono">${rem < 0 ? `Over ${inr(Math.abs(rem))}` : inr(rem)}</td>` : ""}
+            </tr>`;
+        }).join("")}
       </tbody>
     </table>`;
   window.print();
@@ -517,7 +837,7 @@ function renderBin(root) {
     <div class="grid-2">
       ${state.binTab === "sites" ? (ds.length === 0 ? `<div class="card muted">Koi deleted site nahi hai.</div>` : ds.map((s) => binCard(s.name, `Site · ${s.shortCode || ""}`, s.deletedAt, "sites", s.id)).join("")) : ""}
       ${state.binTab === "sub_sites" ? (dss.length === 0 ? `<div class="card muted">Koi deleted sub-site nahi hai.</div>` : dss.map((ss) => binCard(ss.name, `Sub-Site · ${siteNames[ss.parentSiteId] || "Site"}`, ss.deletedAt, "sub_sites", ss.id)).join("")) : ""}
-      ${state.binTab === "entries" ? (de.length === 0 ? `<div class="card muted">Koi deleted entry nahi hai.</div>` : de.map((e) => binCard(`${e.category} · ${e.party}`, `${e.siteName} · ${inr(e.entryType === "PAYMENT" ? e.paidAmount : e.billAmount)}`, e.deletedAt, "entries", e.id)).join("")) : ""}
+      ${state.binTab === "entries" ? (de.length === 0 ? `<div class="card muted">Koi deleted entry nahi hai.</div>` : de.map((e) => binCard(`${e.category} · ${e.party}`, `${e.siteName} · ${inr(e.paidAmount || 0)}`, e.deletedAt, "entries", e.id)).join("")) : ""}
     </div>`;
 
   root.querySelectorAll("[data-btab]").forEach((b) => b.onclick = () => { state.binTab = b.dataset.btab; render(); });
@@ -538,21 +858,49 @@ function binCard(title, detail, deletedAt, col, id) {
     </div>`;
 }
 
+// 1-TAP WHATSAPP PAYMENT SLIP
+function openWhatsAppSlip(entryId) {
+  const e = state.entriesRaw.find((x) => x.id === entryId);
+  if (!e) return;
+  const sub = e.subSiteId ? state.subSitesRaw.find((ss) => ss.id === e.subSiteId) : null;
+  const ekun = Number(sub?.ekunAmount || 0);
+  let baakiLine = "";
+  if (sub && ekun > 0) {
+    const subPaid = activeEntries().filter((x) => x.subSiteId === sub.id).reduce((a, x) => a + Number(x.paidAmount || 0), 0);
+    const bk = ekun - subPaid;
+    baakiLine = `\nSub-Site Total: ${inr(ekun)} | Baaki: ${bk < 0 ? `Over ${inr(Math.abs(bk))}` : inr(bk)}`;
+  }
+  const lines = [
+    `*Payment Slip — ${state.firmName}*`,
+    `Date: ${fmtDate(e.entryTimeMillis)}`,
+    `Site: ${e.siteName}${e.subSiteName ? ` (${e.subSiteName})` : ""}`,
+    `Kaam: ${e.category}`,
+    `Party: ${e.party}`,
+    e.detail ? `Detail: ${e.detail}` : "",
+    `Kitna Diya: *${inr(e.paidAmount || 0)}* (${e.paymentMode || "CASH"})${baakiLine}`
+  ].filter(Boolean).join("\n");
+  window.open(`https://wa.me/?text=${encodeURIComponent(lines)}`, "_blank");
+}
+
 // FIRESTORE MUTATIONS
 async function softDelete(col, id, msg) {
   if (!confirm(msg)) return;
   try {
+    setSync("syncing");
     const uid = state.user.uid;
     await setDoc(doc(db, "users", uid, col, id), { isDeleted: true, deletedAt: Date.now(), deletedBy: uid }, { merge: true });
+    setSync("synced");
     toast("Recycle Bin mein move ho gaya.");
-  } catch (e) { toast(e.message, false); }
+  } catch (e) { setSync("offline"); toast(e.message, false); }
 }
 
 async function restoreItem(col, id) {
   try {
+    setSync("syncing");
     await setDoc(doc(db, "users", state.user.uid, col, id), { isDeleted: false, deletedAt: null, deletedBy: null }, { merge: true });
+    setSync("synced");
     toast("Item restore ho gaya!");
-  } catch (e) { toast(e.message, false); }
+  } catch (e) { setSync("offline"); toast(e.message, false); }
 }
 
 async function commitDeletes(refs) {
@@ -567,6 +915,7 @@ async function commitDeletes(refs) {
 async function permanentDelete(col, id) {
   if (!confirm("Hamesha ke liye delete karein? Yeh wapas nahi aayega.")) return;
   try {
+    setSync("syncing");
     const uid = state.user.uid;
     const refs = [doc(db, "users", uid, col, id)];
     if (col === "entries") {
@@ -581,8 +930,9 @@ async function permanentDelete(col, id) {
       es.forEach((d) => { refs.push(d.ref, doc(db, "users", uid, "receipts", d.id)); });
     }
     await commitDeletes(refs);
+    setSync("synced");
     toast("Permanently delete ho gaya.");
-  } catch (e) { toast(e.message, false); }
+  } catch (e) { setSync("offline"); toast(e.message, false); }
 }
 
 // MODALS
@@ -595,12 +945,35 @@ function showModal(html) {
 }
 function closeModal() { $("modal-root").classList.add("hidden"); $("modal-root").innerHTML = ""; }
 
+function openFirmModal() {
+  showModal(`
+    <div class="modal-head"><h3>Firm / PDF Prepared By Name</h3><button class="btn btn-outline btn-sm" data-close-modal>X</button></div>
+    <form id="f-firm" class="form-grid">
+      <div><label class="lbl">Naam / Construction Firm Name</label><input name="firmName" class="input" required value="${esc(state.firmName)}" placeholder="Rahul Mahale" /></div>
+      <button class="btn btn-success full">Save Name</button>
+    </form>`);
+  $("f-firm").onsubmit = async (e) => {
+    e.preventDefault();
+    const val = new FormData(e.target).get("firmName").trim() || DEFAULT_FIRM;
+    try {
+      setSync("syncing");
+      await setDoc(doc(db, "users", state.user.uid), { firmName: val, updatedAt: serverTimestamp() }, { merge: true });
+      state.firmName = val;
+      localStorage.setItem("sitekhata_firm", val);
+      $("firm-subtitle").textContent = val;
+      setSync("synced");
+      closeModal();
+      toast("Naam update ho gaya!");
+    } catch (err) { setSync("offline"); toast(err.message, false); }
+  };
+}
+
 function openCreateSiteModal() {
   showModal(`
     <div class="modal-head"><h3>Nayi Site Banayein</h3><button class="btn btn-outline btn-sm" data-close-modal>X</button></div>
     <form id="f-site" class="form-grid">
-      <div><label class="lbl">Site Name</label><input name="name" class="input" required placeholder="e.g. Shirpur Tower" /></div>
-      <div><label class="lbl">Short Code</label><input name="code" class="input" placeholder="e.g. ST" /></div>
+      <div><label class="lbl">Site / Taluka / Main Name</label><input name="name" class="input" required placeholder="e.g. Shirpur, Boradi" /></div>
+      <div><label class="lbl">Short Code (Optional)</label><input name="code" class="input" placeholder="e.g. SHR" /></div>
       <button class="btn btn-success full">Create Site</button>
     </form>`);
   $("f-site").onsubmit = async (e) => {
@@ -609,31 +982,106 @@ function openCreateSiteModal() {
     const name = fd.get("name").trim();
     const shortCode = (fd.get("code").trim() || name.split(" ")[0]).slice(0, 24);
     try {
+      setSync("syncing");
       const ref = doc(collection(db, "users", state.user.uid, "sites"));
       await setDoc(ref, { name, shortCode, iconType: "apartment", isDeleted: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      setSync("synced");
       closeModal();
       toast("Nayi site ban gayi!");
-    } catch (err) { toast(err.message, false); }
+    } catch (err) { setSync("offline"); toast(err.message, false); }
   };
 }
 
-function openCreateSubSiteModal(parentSiteId) {
+// ADD / EDIT SUB-SITE WITH FIXED EKUN AMOUNT & MARATHI PROJECT DETAILS
+function openSubSiteModal(parentSiteId, existing = null) {
+  const initEkun = existing?.ekunAmount ? Number(existing.ekunAmount) : "";
+  const initToll = existing?.tollPercent ? Number(existing.tollPercent) : "";
   showModal(`
-    <div class="modal-head"><h3>Add Sub-Site</h3><button class="btn btn-outline btn-sm" data-close-modal>X</button></div>
+    <div class="modal-head"><h3>${existing ? "Edit Sub-Site &amp; Project Details" : "Add Sub-Site &amp; Project Details"}</h3><button class="btn btn-outline btn-sm" data-close-modal>X</button></div>
     <form id="f-sub" class="form-grid">
-      <div><label class="lbl">Sub-Site Name</label><input name="name" class="input" required placeholder="e.g. Wing A, Floor 2" /></div>
-      <button class="btn btn-success full">Create Sub-Site</button>
+      <div class="form-row-2">
+        <div><label class="lbl">Sub-Site / गाव नाव *</label><input name="name" class="input" required value="${esc(existing?.name || "")}" placeholder="e.g. शेमल्या, Kharde, Boradi" /></div>
+        <div><label class="lbl">एकूण अमाऊंट / Fixed Total Bill (₹)</label><input type="number" min="0" name="ekunAmount" id="ss-ekun" class="input mono" value="${initEkun}" placeholder="e.g. 130000" /></div>
+      </div>
+      <div class="form-row-2">
+        <div>
+          <label class="lbl">राज्यशासन - योजना स्तर</label>
+          <select name="yojanaLevel" class="select">
+            <option value="">-- स्तर निवडा (Optional) --</option>
+            ${YOJANA_LEVELS.map((l) => `<option value="${esc(l)}" ${existing?.yojanaLevel === l ? "selected" : ""}>${esc(l)}</option>`).join("")}
+          </select>
+        </div>
+        <div><label class="lbl">योजना नाव</label><input name="yojanaName" class="input" value="${esc(existing?.yojanaName || "")}" placeholder="उदा. राज्यशासन योजना" /></div>
+      </div>
+      <div class="form-row-2">
+        <div><label class="lbl">कामाचे नाव (Work)</label><input name="workName" class="input" value="${esc(existing?.workName || "")}" placeholder="उदा. अंगणवाडी बांधकाम" /></div>
+        <div><label class="lbl">काम तपशील (Optional)</label><input name="workDetail" class="input" value="${esc(existing?.workDetail || "")}" placeholder="उदा. स्लॅब / काम तपशील" /></div>
+      </div>
+      <div class="form-row-2">
+        <div>
+          <label class="lbl">Toll (%)</label>
+          <input type="number" step="0.01" min="0" max="100" name="tollPercent" id="ss-toll" class="input mono" value="${initToll}" placeholder="e.g. 5" />
+          <div id="ss-toll-preview" class="muted" style="margin-top:4px"></div>
+        </div>
+        <div><label class="lbl">मिस्त्री / ठेकेदार नाव</label><input name="mistriName" list="party-suggestions" class="input" value="${esc(existing?.mistriName || "")}" placeholder="Mistri / Thekedar name" /></div>
+      </div>
+      <div>
+        <label class="lbl">काम प्रकार (Material Option)</label>
+        <div class="radio-pills">
+          <label class="radio-pill"><input type="radio" name="workMode" value="${esc(WORK_MODES[0])}" ${existing?.workMode === WORK_MODES[0] ? "checked" : ""} /> मटेरियल सहित काम दिले</label>
+          <label class="radio-pill"><input type="radio" name="workMode" value="${esc(WORK_MODES[1])}" ${existing?.workMode === WORK_MODES[1] ? "checked" : ""} /> आपण स्वतः</label>
+        </div>
+      </div>
+      <button id="btn-save-sub" class="btn btn-success btn-lg full">${existing ? "Save Sub-Site Changes" : "Create Sub-Site"}</button>
     </form>`);
+
+  function updateTollPreview() {
+    const e = Number($("ss-ekun").value || 0);
+    const p = Number($("ss-toll").value || 0);
+    const amt = calcTollAmount(e, p);
+    $("ss-toll-preview").textContent = amt > 0 ? `Auto-calculated Toll: ${p}% = ${inr(amt)}` : (p > 0 ? `Toll: ${p}%` : "");
+  }
+  updateTollPreview();
+  $("ss-ekun").oninput = updateTollPreview;
+  $("ss-toll").oninput = updateTollPreview;
+
   $("f-sub").onsubmit = async (e) => {
     e.preventDefault();
-    const name = new FormData(e.target).get("name").trim();
+    const btn = $("btn-save-sub");
+    const fd = new FormData(e.target);
+    const name = fd.get("name").trim();
     if (!name) return;
+    btn.disabled = true;
+    btn.textContent = "Saving...";
     try {
-      const ref = doc(collection(db, "users", state.user.uid, "sub_sites"));
-      await setDoc(ref, { parentSiteId, name, isDeleted: false, createdAt: serverTimestamp() });
+      setSync("syncing");
+      const uid = state.user.uid;
+      const ref = existing ? doc(db, "users", uid, "sub_sites", existing.id) : doc(collection(db, "users", uid, "sub_sites"));
+      const payload = {
+        parentSiteId,
+        name,
+        ekunAmount: Math.max(0, Math.round(Number(fd.get("ekunAmount") || 0))),
+        yojanaLevel: (fd.get("yojanaLevel") || "").trim(),
+        yojanaName: (fd.get("yojanaName") || "").trim(),
+        workName: (fd.get("workName") || "").trim(),
+        workDetail: (fd.get("workDetail") || "").trim(),
+        tollPercent: Math.max(0, Number(fd.get("tollPercent") || 0)),
+        mistriName: (fd.get("mistriName") || "").trim(),
+        workMode: (fd.get("workMode") || "").trim(),
+        isDeleted: false,
+        updatedAt: serverTimestamp(),
+      };
+      if (!existing) payload.createdAt = serverTimestamp();
+      await setDoc(ref, payload, { merge: true });
+      setSync("synced");
       closeModal();
-      toast("Sub-Site add ho gaya!");
-    } catch (err) { toast(err.message, false); }
+      toast(existing ? "Sub-Site update ho gaya!" : "Sub-Site add ho gaya!");
+    } catch (err) {
+      setSync("offline");
+      btn.disabled = false;
+      btn.textContent = existing ? "Save Sub-Site Changes" : "Create Sub-Site";
+      toast(err.message, false);
+    }
   };
 }
 
@@ -649,8 +1097,7 @@ function compressFileToBase64(file) {
         c.width = Math.max(1, Math.round(img.width * scale));
         c.height = Math.max(1, Math.round(img.height * scale));
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        const dataUrl = c.toDataURL("image/jpeg", 0.72);
-        resolve(dataUrl.split(",")[1] || "");
+        resolve((c.toDataURL("image/jpeg", 0.72).split(",")[1]) || "");
       };
       img.onerror = reject;
       img.src = reader.result;
@@ -660,16 +1107,24 @@ function compressFileToBase64(file) {
   });
 }
 
+// ADD / EDIT ENTRY (EMPTY CATEGORY, EMPTY KITNA DIYA, NO TOTAL BILL, PARTY AUTO-SUGGEST)
 function openEntryModal(existing = null) {
   const sites = activeSites();
   if (!sites.length) return toast("Pehle ek Site banayein.", false);
   const initSiteId = existing?.siteId || state.selectedSiteId || sites[0].id;
-  const isKnownCat = !existing || DEFAULT_CATEGORIES.includes(existing.category);
+  const isKnownCat = existing ? DEFAULT_CATEGORIES.includes(existing.category) : true;
+  const initCatVal = existing ? (isKnownCat ? existing.category : CUSTOM_CAT) : "";
   let newReceiptBase64 = null;
   let removeReceipt = false;
 
   showModal(`
-    <div class="modal-head"><h3>${existing ? "Edit Hisab Entry" : "Add Hisab Entry"}</h3><button class="btn btn-outline btn-sm" data-close-modal>X</button></div>
+    <div class="modal-head">
+      <h3>${existing ? "Edit Hisab Entry" : "Add Hisab Entry"}</h3>
+      <div class="row" style="gap:6px">
+        ${existing ? `<button type="button" id="m-wa-btn" class="btn btn-wa btn-sm">WhatsApp Slip</button>` : ""}
+        <button class="btn btn-outline btn-sm" data-close-modal>X</button>
+      </div>
+    </div>
     <form id="f-entry" class="form-grid">
       <div class="form-row-2">
         <div>
@@ -684,7 +1139,14 @@ function openEntryModal(existing = null) {
         </div>
       </div>
       <div class="form-row-2">
-        <div><label class="lbl">Entry Date</label><input type="date" name="date" class="input" max="${toDateInput(Date.now())}" value="${toDateInput(existing?.entryTimeMillis || Date.now())}" required /></div>
+        <div>
+          <label class="lbl">Entry Date</label>
+          <div class="date-quick-row">
+            <input type="date" name="date" id="m-date" class="input" max="${toDateInput(Date.now())}" value="${toDateInput(existing?.entryTimeMillis || Date.now())}" required />
+            <button type="button" id="m-today" class="btn btn-outline btn-sm">Aaj</button>
+            <button type="button" id="m-yest" class="btn btn-outline btn-sm">Kal</button>
+          </div>
+        </div>
         <div>
           <label class="lbl">Payment Mode</label>
           <select name="mode" class="select">
@@ -693,29 +1155,30 @@ function openEntryModal(existing = null) {
         </div>
       </div>
       <div>
-        <label class="lbl">Category / Work</label>
-        <select name="category" id="m-cat" class="select">
-          ${[...DEFAULT_CATEGORIES, CUSTOM_CAT].map((c) => `<option value="${esc(c)}" ${(isKnownCat ? (existing?.category || DEFAULT_CATEGORIES[0]) : CUSTOM_CAT) === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+        <label class="lbl">Category / Work *</label>
+        <select name="category" id="m-cat" class="select" required>
+          <option value="" disabled ${!initCatVal ? "selected" : ""}>-- Category / Kaam Chunein --</option>
+          ${[...DEFAULT_CATEGORIES, CUSTOM_CAT].map((c) => `<option value="${esc(c)}" ${initCatVal === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
         </select>
       </div>
-      <div id="m-custom-wrap" class="${isKnownCat ? "hidden" : ""}">
-        <label class="lbl">Custom Category Name</label>
-        <input name="customCat" class="input" value="${esc(isKnownCat ? "" : existing.category)}" />
+      <div id="m-custom-wrap" class="${initCatVal === CUSTOM_CAT ? "" : "hidden"}">
+        <label class="lbl">Custom Category Name *</label>
+        <input name="customCat" class="input" value="${esc(existing && !isKnownCat ? existing.category : "")}" placeholder="Category naam likhein" />
       </div>
       <div class="form-row-2">
-        <div><label class="lbl">Party / Person</label><input name="party" class="input" value="${esc(existing?.party || "")}" placeholder="Supplier / Mistri name" /></div>
-        <div><label class="lbl">Detail / Note</label><input name="detail" class="input" value="${esc(existing?.detail || "")}" placeholder="e.g. 4 trip reti" /></div>
+        <div><label class="lbl">Party / Person (Auto-Suggest)</label><input name="party" list="party-suggestions" class="input" value="${esc(existing?.party || "")}" placeholder="Supplier / Mistri name" /></div>
+        <div><label class="lbl">Detail / Note</label><input name="detail" class="input" value="${esc(existing?.detail || "")}" placeholder="e.g. 50 bag, 4 trip" /></div>
       </div>
-      <div class="form-row-2">
-        <div><label class="lbl">Total Bill (₹)</label><input type="number" min="0" name="bill" id="m-bill" class="input mono" value="${existing ? existing.billAmount : ""}" ${existing?.entryType === "PAYMENT" ? "readonly" : ""} /></div>
-        <div><label class="lbl">Kitna Diya (₹)</label><input type="number" min="0" name="paid" id="m-paid" class="input mono" value="${existing ? existing.paidAmount : "0"}" /></div>
+      <div>
+        <label class="lbl">Kitna Diya (₹) *</label>
+        <input type="number" min="1" name="paid" id="m-paid" class="input mono" value="${existing && existing.paidAmount ? existing.paidAmount : ""}" placeholder="Amount likhein" required />
       </div>
       <div>
         <label class="lbl">Receipt / Screenshot (Optional)</label>
         <input type="file" id="m-file" accept="image/*" class="input" />
         ${existing?.hasReceipt ? `<button type="button" id="m-rm-pic" class="btn-link danger">Remove existing photo</button>` : ""}
       </div>
-      <button class="btn btn-success btn-lg full">${existing ? "Save Changes" : "Save Hisab"}</button>
+      <button id="btn-save-entry" class="btn btn-success btn-lg full">${existing ? "Save Changes" : "Save Hisab"}</button>
     </form>`);
 
   function fillSubs(sId, preId) {
@@ -724,7 +1187,10 @@ function openEntryModal(existing = null) {
   }
   fillSubs(initSiteId, existing?.subSiteId || state.selectedSubSiteId || "");
   $("m-site").onchange = (e) => fillSubs(e.target.value, "");
+  $("m-today").onclick = () => { $("m-date").value = toDateInput(Date.now()); };
+  $("m-yest").onclick = () => { $("m-date").value = toDateInput(Date.now() - 86400000); };
   $("m-cat").onchange = (e) => $("m-custom-wrap").classList.toggle("hidden", e.target.value !== CUSTOM_CAT);
+  if ($("m-wa-btn")) $("m-wa-btn").onclick = () => openWhatsAppSlip(existing.id);
   if ($("m-rm-pic")) $("m-rm-pic").onclick = () => { removeReceipt = true; newReceiptBase64 = null; toast("Photo save karne par hat jayegi."); };
   $("m-file").onchange = async (e) => {
     const f = e.target.files?.[0];
@@ -742,21 +1208,23 @@ function openEntryModal(existing = null) {
     const site = sites.find((s) => s.id === siteId);
     const subId = fd.get("subSiteId") || null;
     const subName = subId ? (activeSubSites(siteId).find((ss) => ss.id === subId)?.name || null) : null;
-    const cat = fd.get("category") === CUSTOM_CAT ? fd.get("customCat").trim() : fd.get("category");
-    if (!cat) return toast("Category naam likhein.", false);
+    const selectedCat = fd.get("category") || "";
+    if (!selectedCat) return toast("Pehle Category / Kaam chunein.", false);
+    const cat = selectedCat === CUSTOM_CAT ? (fd.get("customCat") || "").trim() : selectedCat;
+    if (!cat) return toast("Custom Category naam likhein.", false);
 
-    const billAmt = Math.max(0, Math.round(Number(fd.get("bill") || 0)));
-    const rawPaid = Math.max(0, Math.round(Number(fd.get("paid") || 0)));
-    const isPayment = existing?.entryType === "PAYMENT";
-    if (!isPayment && billAmt <= 0) return toast("Total Bill ₹0 se zyada hona chahiye.", false);
-    if (isPayment && rawPaid <= 0) return toast("Paid amount ₹0 se zyada hona chahiye.", false);
-    const paidAmt = isPayment ? rawPaid : Math.min(rawPaid, billAmt);
+    const paidAmt = Math.max(0, Math.round(Number(fd.get("paid") || 0)));
+    if (paidAmt <= 0) return toast("Kitna Diya ₹0 se zyada hona chahiye.", false);
 
     const pickedDate = new Date(fd.get("date") + "T12:00:00").getTime();
     const entryTimeMillis = Math.min(pickedDate, Date.now());
     const hasReceipt = removeReceipt ? false : (newReceiptBase64 ? true : Boolean(existing?.hasReceipt || existing?.receiptImageBase64));
 
+    const btn = $("btn-save-entry");
+    btn.disabled = true;
+    btn.textContent = "Saving...";
     try {
+      setSync("syncing");
       const batch = writeBatch(db);
       const entryRef = existing ? doc(db, "users", uid, "entries", existing.id) : doc(collection(db, "users", uid, "entries"));
       const receiptRef = doc(db, "users", uid, "receipts", entryRef.id);
@@ -766,10 +1234,10 @@ function openEntryModal(existing = null) {
         subSiteId: subId,
         subSiteName: subName,
         category: cat,
-        party: fd.get("party").trim() || "Supplier",
-        detail: fd.get("detail").trim(),
-        entryType: isPayment ? "PAYMENT" : "BILL",
-        billAmount: isPayment ? 0 : billAmt,
+        party: (fd.get("party") || "").trim() || "Supplier",
+        detail: (fd.get("detail") || "").trim(),
+        entryType: "PAYMENT",
+        billAmount: 0,
         paidAmount: paidAmt,
         paymentMode: fd.get("mode") || "CASH",
         hasReceipt,
@@ -783,47 +1251,15 @@ function openEntryModal(existing = null) {
       if (removeReceipt) batch.delete(receiptRef);
       else if (newReceiptBase64) batch.set(receiptRef, { entryId: entryRef.id, imageBase64: newReceiptBase64, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }, { merge: true });
       await batch.commit();
+      setSync("synced");
       closeModal();
       toast(existing ? "Entry update ho gayi!" : "Hisab save ho gaya!");
-    } catch (err) { toast(err.message, false); }
-  };
-}
-
-function openPayModal(site, category, baaki, lastParty) {
-  const subId = state.selectedSubSiteId || null;
-  const subName = subId ? (activeSubSites(site.id).find((s) => s.id === subId)?.name || null) : null;
-  showModal(`
-    <div class="modal-head"><h3>Pay Baaki — ${esc(category)}</h3><button class="btn btn-outline btn-sm" data-close-modal>X</button></div>
-    <form id="f-pay" class="form-grid">
-      <div class="muted">Current Baaki: <b class="mono text-warn">${inr(baaki)}</b></div>
-      <div><label class="lbl">Payment Amount (₹)</label><input type="number" min="1" name="amt" class="input mono" value="${baaki}" required /></div>
-      <div class="form-row-2">
-        <div><label class="lbl">Party</label><input name="party" class="input" value="${esc(lastParty || "Payment Settled")}" /></div>
-        <div><label class="lbl">Mode</label><select name="mode" class="select"><option>CASH</option><option>UPI</option><option>BANK</option><option>CHEQUE</option></select></div>
-      </div>
-      <div><label class="lbl">Note</label><input name="note" class="input" placeholder="Baaki payment" /></div>
-      <button class="btn btn-success full">Save Payment</button>
-    </form>`);
-  $("f-pay").onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const paidAmount = Math.max(0, Math.round(Number(fd.get("amt") || 0)));
-    if (paidAmount <= 0) return toast("Amount ₹0 se zyada rakhein.", false);
-    try {
-      const ref = doc(collection(db, "users", state.user.uid, "entries"));
-      await setDoc(ref, {
-        siteId: site.id, siteName: site.shortCode || site.name,
-        subSiteId: subId, subSiteName: subName,
-        category, party: fd.get("party").trim() || "Payment Settled",
-        detail: fd.get("note").trim() || "Baaki payment",
-        entryType: "PAYMENT", billAmount: 0, paidAmount,
-        paymentMode: fd.get("mode") || "CASH", hasReceipt: false,
-        entryTimeMillis: Date.now(), isDeleted: false,
-        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
-      });
-      closeModal();
-      toast("Payment record ho gayi!");
-    } catch (err) { toast(err.message, false); }
+    } catch (err) {
+      setSync("offline");
+      btn.disabled = false;
+      btn.textContent = existing ? "Save Changes" : "Save Hisab";
+      toast(err.message, false);
+    }
   };
 }
 

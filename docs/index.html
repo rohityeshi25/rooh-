@@ -11,6 +11,7 @@
 </head>
 <body>
   <div id="toast" class="toast hidden"></div>
+  <datalist id="party-suggestions"></datalist>
 
   <!-- AUTH SCREEN -->
   <div id="auth-screen" class="auth-wrap">
@@ -19,9 +20,9 @@
       <h1>SiteKhata Desktop</h1>
       <p class="muted">Construction Hisab-Kitab · Mobile &amp; PC Real-Time Sync</p>
       <div class="auth-features">
-        <div>✓ Auto-calculated Bill, Diya &amp; Baaki</div>
-        <div>✓ Live sync with SiteKhata Android App</div>
-        <div>✓ Sub-Sites, Recycle Bin &amp; A4 Print / PDF</div>
+        <div>✓ Sub-Site Fixed Budget, Diya &amp; Baaki</div>
+        <div>✓ Live Cloud Sync with Mobile App</div>
+        <div>✓ Marathi Project Header PDF, WhatsApp Slip &amp; Excel</div>
       </div>
       <div id="auth-error" class="error-box hidden"></div>
       <button id="btn-google-login" class="btn btn-primary btn-lg full">Sign in with Google</button>
@@ -34,10 +35,11 @@
       <div class="sidebar-top">
         <div class="brand-row">
           <div class="brand-badge sm">SK</div>
-          <div>
+          <div style="flex:1;min-width:0">
             <div class="brand-name">SiteKhata</div>
-            <div class="brand-sub">PC Ledger</div>
+            <div id="firm-subtitle" class="brand-sub">Rahul Mahale</div>
           </div>
+          <span id="sync-pill" class="sync-pill synced" title="Live Cloud Sync">● Synced</span>
         </div>
         <button id="btn-new-entry-side" class="btn btn-success full">+ Add Hisab Entry</button>
         <nav class="nav-list">
@@ -48,6 +50,7 @@
         </nav>
       </div>
       <div class="sidebar-bottom">
+        <button id="btn-firm-settings" class="btn btn-outline full">Firm / PDF Name</button>
         <button id="btn-install-pwa" class="btn btn-outline full hidden">Install PC App</button>
         <button id="btn-theme-toggle" class="btn btn-outline full">Dark Mode</button>
         <div class="user-box">
