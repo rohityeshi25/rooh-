@@ -156,6 +156,8 @@ tr:last-child td { border-bottom: none; }
   .pdf-m-right { text-align: right; display: flex; flex-direction: column; justify-content: flex-start; }
   .pdf-m-ekun-val { font-size: 17px; font-weight: 800; color: #0f2537; margin-top: 2px; }
   .pdf-m-bot { border-top: 2px solid #0f2537; padding: 9px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fff; }
+  .pdf-m-bot-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+  .pdf-m-total-inline { font-size: 13px; color: #0f2537; }
   .pdf-m-contract { text-align: right; }
   .pdf-m-mode-row { margin-top: 3px; font-size: 12.5px; }
   .pdf-m-opt { padding: 2px 7px; border-radius: 4px; color: #64748b; }

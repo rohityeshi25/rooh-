@@ -12,7 +12,7 @@ const DEFAULT_CATEGORIES = [
   "रेती (Reti)", "खड़ी (Khadi)", "सीमेंट (Cement)", "लोहा / सरिया (Steel)",
   "ईंट / वीट (Bricks)", "मुरुम (Murum)", "RMC (Ready-Mix Concrete)",
   "वॉटरप्रूफिंग / केमिकल (Waterproofing)", "ठेकेदार (Thekedar)",
-  "मिस्त्री / लेबर (Mistri)", "हमाली (Hamali)", "जूनियर इंजीनियर (Jr. Engineer)",
+  "मिस्त्री / लेबर (Mistri)", "हमाली (Hamali)", "SQM", "जूनियर इंजीनियर (Jr. Engineer)",
   "साइट सुपरवाइज़र (Site Supervisor)", "इंजीनियर / आर्किटेक्ट (Engineer)",
   "वॉचमैन / गार्ड (Watchman)", "प्लंबर (Plumber)", "इलेक्ट्रीशियन (Electrician)",
   "पेंटर (Painter)", "टाइल्स / मार्बल (Tiles & Marble)",
@@ -40,6 +40,7 @@ const CATEGORY_UNIT_MAP = {
   "ठेकेदार (Thekedar)": { def: "Sq.ft", ph: "e.g. 500", opts: ["Sq.ft", "Din", "Bill", "Kam"] },
   "मिस्त्री / लेबर (Mistri)": { def: "Din", ph: "e.g. 5", opts: ["Din", "Hajiri", "Sq.ft"] },
   "हमाली (Hamali)": { def: "Trip", ph: "e.g. 1", opts: ["Trip", "Bag", "Gadi", "Nag", "Ton", "Din", "Kam"] },
+  "SQM": { def: "SQM", ph: "e.g. 100", opts: ["SQM", "Sq.ft", "SQM", "Ft", "Nag"] },
   "जूनियर इंजीनियर (Jr. Engineer)": { def: "Visit", ph: "e.g. 1", opts: ["Visit", "Din", "Mahina"] },
   "साइट सुपरवाइज़र (Site Supervisor)": { def: "Din", ph: "e.g. 15", opts: ["Din", "Mahina"] },
   "इंजीनियर / आर्किटेक्ट (Engineer)": { def: "Visit", ph: "e.g. 1", opts: ["Visit", "Map", "Mahina"] },
@@ -60,7 +61,7 @@ const CATEGORY_UNIT_MAP = {
 };
 const ALL_UNITS = [
   "Bag", "Trip", "Brass", "Ton", "Kg", "Quintal", "Nag", "Hazar",
-  "Tractor", "Hyva", "Litre", "Bucket", "Box", "Sq.ft", "Ft",
+  "Tractor", "Hyva", "Litre", "Bucket", "Box", "Sq.ft", "SQM", "Ft",
   "Cubic Meter", "Piece", "Bundle", "Plate", "Din", "Hajiri",
   "Hours", "Tanker", "Point", "Visit", "Map", "Mahina", "Fera", "Km", "Bill", "Kam", "Item"
 ];
@@ -72,7 +73,7 @@ function getUnitConfig(cat) {
 function normalizeUnitName(raw) {
   if (!raw) return "";
   const lower = raw.trim().toLowerCase().replace(/s$/, "");
-  const aliases = { bag:"Bag", trip:"Trip", bras:"Brass", brass:"Brass", ton:"Ton", tan:"Ton", tonne:"Ton", kg:"Kg", nag:"Nag", box:"Box", litr:"Litre", litre:"Litre", liter:"Litre", ltr:"Litre", hour:"Hours", hr:"Hours", din:"Din", tanker:"Tanker", sqft:"Sq.ft", "sq.ft":"Sq.ft", ft:"Ft" };
+  const aliases = { bag:"Bag", trip:"Trip", bras:"Brass", brass:"Brass", ton:"Ton", tan:"Ton", tonne:"Ton", kg:"Kg", nag:"Nag", box:"Box", litr:"Litre", litre:"Litre", liter:"Litre", ltr:"Litre", hour:"Hours", hr:"Hours", din:"Din", tanker:"Tanker", sqft:"Sq.ft", "sq.ft":"Sq.ft", sqm:"SQM", ft:"Ft" };
   if (aliases[lower]) return aliases[lower];
   const found = ALL_UNITS.find((u) => u.toLowerCase() === raw.trim().toLowerCase());
   return found || raw.trim();
@@ -853,6 +854,7 @@ function loadProjectMetaForCfg(cfg) {
     workName: src.workName || "",
     workDetail: src.workDetail || "",
     tollPercent: src.tollPercent ? String(src.tollPercent) : "",
+    estimatedCost: src.estimatedCost ? String(src.estimatedCost) : "",
     ekunAmount: Number(src.ekunAmount || subEkunSum || 0) > 0 ? String(Number(src.ekunAmount || subEkunSum)) : "",
     mistriName: src.mistriName || "",
     workMode: src.workMode || "",
@@ -925,7 +927,11 @@ function openPdfBuilderModal(preset = {}) {
         <summary>PDF Marathi Project Box Details (Auto-Save hoga)</summary>
         <div class="form-row-2">
           <div><label class="lbl">गाव - Site</label><input id="pm-gaav" class="input" placeholder="उदा. शेमल्या / बोराडी" /></div>
-          <div><label class="lbl">एकूण अमाऊंट (₹)</label><input id="pm-ekun" type="number" min="0" class="input mono" placeholder="उदा. 130000" /></div>
+          <div><label class="lbl">ESTIMATED COST :- (Upar Right Corner)</label><input id="pm-estimated" class="input mono" placeholder="उदा. 200000" /></div>
+        </div>
+        <div class="form-row-2">
+          <div><label class="lbl">मिस्त्री / ठेकेदार नाव</label><input id="pm-mistri" list="party-suggestions" class="input" placeholder="मिस्त्री / ठेकेदार नाव" /></div>
+          <div><label class="lbl">एकूण अमाऊंट (₹) (ठेकेदार / मिस्त्री के आगे)</label><input id="pm-ekun" type="number" min="0" class="input mono" placeholder="उदा. 130000" /></div>
         </div>
         <div class="form-row-2">
           <div>
@@ -943,7 +949,7 @@ function openPdfBuilderModal(preset = {}) {
         </div>
         <div class="form-row-2">
           <div><label class="lbl">Toll (%)</label><input id="pm-toll" type="number" step="0.01" min="0" max="100" class="input mono" placeholder="उदा. 5" /></div>
-          <div><label class="lbl">मिस्त्री नाव</label><input id="pm-mistri" list="party-suggestions" class="input" placeholder="मिस्त्री / ठेकेदार नाव" /></div>
+          <div></div>
         </div>
         <div>
           <label class="lbl">काम - ठेकादारी दिली (मटेरियल सहित | आपण स्वतः)</label>
@@ -1018,6 +1024,7 @@ function openPdfBuilderModal(preset = {}) {
   function syncMetaInputsFromCfg() {
     cfg.meta = loadProjectMetaForCfg(cfg);
     $("pm-gaav").value = cfg.meta.gaavSite;
+    $("pm-estimated").value = cfg.meta.estimatedCost || "";
     $("pm-ekun").value = cfg.meta.ekunAmount;
     $("pm-level").value = cfg.meta.yojanaLevel;
     $("pm-yojana").value = cfg.meta.yojanaName;
@@ -1032,6 +1039,7 @@ function openPdfBuilderModal(preset = {}) {
     const checkedMode = document.querySelector('input[name="pm-mode"]:checked');
     cfg.meta = {
       gaavSite: $("pm-gaav").value.trim(),
+      estimatedCost: $("pm-estimated").value.trim(),
       ekunAmount: $("pm-ekun").value.trim(),
       yojanaLevel: $("pm-level").value.trim(),
       yojanaName: $("pm-yojana").value.trim(),
@@ -1147,6 +1155,7 @@ function openPdfBuilderModal(preset = {}) {
       const targetId = cfg.subSiteId || cfg.siteId;
       const savePayload = {
         gaavSite: cfg.meta.gaavSite,
+        estimatedCost: cfg.meta.estimatedCost,
         yojanaName: cfg.meta.yojanaName,
         yojanaLevel: cfg.meta.yojanaLevel,
         workName: cfg.meta.workName,
@@ -1207,6 +1216,8 @@ function printPdfWithConfig(cfg) {
     const gaavDisplay = meta.gaavSite || (selectedSub ? selectedSub.name : (siteObj ? siteObj.name : "__________"));
     const workDisplay = meta.workName || "कामाचे नाव : __________";
     const ekunDisplay = totalEkun > 0 ? inr(totalEkun) : "__________";
+    const estRaw = String(meta.estimatedCost || "").trim();
+    const estDisplay = !estRaw ? "__________" : (/^\d+(\.\d+)?$/.test(estRaw) ? inr(Number(estRaw)) : estRaw);
 
     marathiBoxHtml = `
       <div class="pdf-marathi-box">
@@ -1227,12 +1238,15 @@ function printPdfWithConfig(cfg) {
             <div><b>Toll =</b> <span class="mono">${esc(tollStr)}</span></div>
           </div>
           <div class="pdf-m-right">
-            <div style="font-size:12px;font-weight:700;color:#475569">एकूण अमाऊंट -</div>
-            <div class="pdf-m-ekun-val mono">${esc(ekunDisplay)}</div>
+            <div style="font-size:12px;font-weight:800;color:#0f2537;letter-spacing:0.3px">ESTIMATED COST :-</div>
+            <div class="pdf-m-ekun-val mono">${esc(estDisplay)}</div>
           </div>
         </div>
         <div class="pdf-m-bot">
-          <div><b>मिस्त्री नाव =</b> ${esc(meta.mistriName || "____________________")}</div>
+          <div class="pdf-m-bot-left">
+            <div><b>मिस्त्री / ठेकेदार नाव =</b> ${esc(meta.mistriName || "______________")}</div>
+            <div class="pdf-m-total-inline"><b>एकूण अमाऊंट =</b> <span class="mono">${esc(ekunDisplay)}</span></div>
+          </div>
           <div class="pdf-m-contract">
             <div><b>काम - ठेकादारी दिली</b></div>
             <div class="pdf-m-mode-row">
