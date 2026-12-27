@@ -2,6 +2,7 @@
 
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,12 +17,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Recycling
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -30,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,6 +57,8 @@ import com.example.data.formatInr
 @Composable
 fun ProfileSettingsBottomSheet(
   userEmail: String?,
+  firmName: String,
+  onSaveFirmName: (String) -> Unit,
   isDarkTheme: Boolean,
   onDarkThemeChange: (Boolean) -> Unit,
   onOpenRecycleBin: () -> Unit,
@@ -60,6 +66,9 @@ fun ProfileSettingsBottomSheet(
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var showEditFirmDialog by remember { mutableStateOf(false) }
+  var firmDraft by remember(firmName) { mutableStateOf(firmName) }
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
@@ -87,6 +96,29 @@ fun ProfileSettingsBottomSheet(
       }
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Firm / PDF Prepared By Name", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(firmName, style = MaterialTheme.typography.titleMedium)
+          }
+          OutlinedButton(onClick = { showEditFirmDialog = true }, shape = RoundedCornerShape(10.dp)) {
+            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.size(4.dp))
+            Text("Edit")
+          }
+        }
+      }
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -124,6 +156,36 @@ fun ProfileSettingsBottomSheet(
       }
     }
   }
+
+  if (showEditFirmDialog) {
+    AlertDialog(
+      onDismissRequest = { showEditFirmDialog = false },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      title = { Text("Firm / PDF Name") },
+      text = {
+        OutlinedTextField(
+          value = firmDraft,
+          onValueChange = { firmDraft = it.take(80) },
+          label = { Text("Naam / Firm Name") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            if (firmDraft.isNotBlank()) {
+              onSaveFirmName(firmDraft.trim())
+              showEditFirmDialog = false
+            }
+          }
+        ) { Text("Save") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showEditFirmDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
 }
 
 private enum class RecycleBinTab { SITES, SUB_SITES, ENTRIES }
@@ -143,7 +205,7 @@ fun RecycleBinBottomSheet(
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var selectedTab by remember { mutableStateOf(RecycleBinTab.SITES) }
+  var selectedTab by remember { mutableStateOf(RecycleBinTab.ENTRIES) }
   var pendingConfirmation by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
   ModalBottomSheet(
@@ -169,6 +231,11 @@ fun RecycleBinBottomSheet(
 
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
+          selected = selectedTab == RecycleBinTab.ENTRIES,
+          onClick = { selectedTab = RecycleBinTab.ENTRIES },
+          label = { Text("Entries (${deletedEntries.size})") },
+        )
+        FilterChip(
           selected = selectedTab == RecycleBinTab.SITES,
           onClick = { selectedTab = RecycleBinTab.SITES },
           label = { Text("Sites (${deletedSites.size})") },
@@ -177,11 +244,6 @@ fun RecycleBinBottomSheet(
           selected = selectedTab == RecycleBinTab.SUB_SITES,
           onClick = { selectedTab = RecycleBinTab.SUB_SITES },
           label = { Text("Sub-Sites (${deletedSubSites.size})") },
-        )
-        FilterChip(
-          selected = selectedTab == RecycleBinTab.ENTRIES,
-          onClick = { selectedTab = RecycleBinTab.ENTRIES },
-          label = { Text("Entries (${deletedEntries.size})") },
         )
       }
 
@@ -195,7 +257,7 @@ fun RecycleBinBottomSheet(
             items(deletedSites, key = { "deleted_site_${it.id}" }) { site ->
               RecycleBinItemCard(
                 title = site.name,
-                detail = "Site · ${site.shortCode}",
+                detail = "Site \u00B7 ${site.shortCode}",
                 deletedAt = site.deletedAt,
                 onRestore = { onRestoreSite(site.id) },
                 onDeleteForever = {
@@ -210,7 +272,7 @@ fun RecycleBinBottomSheet(
             items(deletedSubSites, key = { "deleted_sub_site_${it.id}" }) { subSite ->
               RecycleBinItemCard(
                 title = subSite.name,
-                detail = "Sub-site · ${siteNames[subSite.parentSiteId] ?: "Site"}",
+                detail = "Sub-site \u00B7 ${siteNames[subSite.parentSiteId] ?: "Site"}",
                 deletedAt = subSite.deletedAt,
                 onRestore = { onRestoreSubSite(subSite.id) },
                 onDeleteForever = {
@@ -223,10 +285,10 @@ fun RecycleBinBottomSheet(
           RecycleBinTab.ENTRIES -> {
             if (deletedEntries.isEmpty()) item { EmptyRecycleBinMessage() }
             items(deletedEntries, key = { "deleted_entry_${it.id}" }) { entry ->
-              val amount = if (entry.entryType == "PAYMENT") entry.paidAmount else entry.billAmount
+              val amount = if (entry.paidAmount > 0L) entry.paidAmount else entry.billAmount
               RecycleBinItemCard(
-                title = "${entry.category} · ${entry.party}",
-                detail = "${entry.siteName} · ${formatInr(amount)}",
+                title = "${entry.category} \u00B7 ${entry.party}",
+                detail = "${entry.siteName} \u00B7 ${formatInr(amount)}",
                 deletedAt = entry.deletedAt,
                 onRestore = { onRestoreEntry(entry.id) },
                 onDeleteForever = {
@@ -273,7 +335,7 @@ private fun RecycleBinItemCard(
   Surface(
     shape = RoundedCornerShape(14.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(12.dp),

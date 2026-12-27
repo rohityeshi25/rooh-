@@ -4,18 +4,16 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CategorySummary
-import com.example.data.DEFAULT_CATEGORIES
+import com.example.data.DEFAULT_FIRM_NAME
 import com.example.data.HisabEntry
 import com.example.data.PartyBalance
-import com.example.data.PassbookEvent
 import com.example.data.Site
 import com.example.data.SiteKhataRepository
 import com.example.data.SiteSummary
 import com.example.data.SubSite
-import com.example.data.formatDateGroup
-import com.example.data.formatInr
-import com.example.data.formatTimeLabel
-import com.example.data.shortCategoryName
+import com.example.data.formatQtyNum
+import com.example.data.normalizePaymentMode
+import com.example.data.parseEntryQtyUnit
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +31,7 @@ sealed interface LedgerDataState {
     val sites: List<Site>,
     val entries: List<HisabEntry>,
     val subSites: List<SubSite>,
+    val firmName: String,
   ) : LedgerDataState
 
   data class Error(val message: String) : LedgerDataState
@@ -45,166 +44,158 @@ data class StatusBanner(
 )
 
 enum class LedgerTab {
-  MATERIALS,
   ENTRIES,
-}
-
-enum class CategoryFilter {
-  BAAKI_ONLY,
-  ALL,
-  PAID_ONLY,
-}
-
-enum class CategorySort {
-  DEFAULT,
-  HIGHEST_BAAKI,
-  HIGHEST_BILL,
-}
-
-enum class HistoryTypeFilter {
-  ALL,
-  BILL,
-  PAYMENT,
+  MATERIALS,
 }
 
 data class SiteKhataUiState(
   val dataState: LedgerDataState = LedgerDataState.Loading,
   val selectedSiteId: String? = null,
   val selectedSubSiteId: String? = null,
-  val ledgerTab: LedgerTab = LedgerTab.MATERIALS,
-  val categoryFilter: CategoryFilter = CategoryFilter.BAAKI_ONLY,
-  val categorySort: CategorySort = CategorySort.DEFAULT,
+  val ledgerTab: LedgerTab = LedgerTab.ENTRIES,
   val historySiteId: String? = null,
-  val historyTypeFilter: HistoryTypeFilter = HistoryTypeFilter.ALL,
+  val historySubSiteId: String? = null,
+  val historyPartyFilter: String? = null,
+  val historyModeFilter: String = "ALL",
   val historySearchQuery: String = "",
   val homeSearchQuery: String = "",
   val isHomeSearchVisible: Boolean = false,
   val isSubmitting: Boolean = false,
   val statusBanner: StatusBanner? = null,
 ) {
+  val isSynced: Boolean
+    get() = dataState is LedgerDataState.Ready && !isSubmitting
+
+  val firmName: String
+    get() = (dataState as? LedgerDataState.Ready)?.firmName ?: DEFAULT_FIRM_NAME
+
   val sites: List<Site>
-    get() = (dataState as? LedgerDataState.Ready)?.sites.orEmpty().filter { it.isDeleted != true }
+    get() = (dataState as? LedgerDataState.Ready)?.sites.orEmpty().filter { !it.isDeleted }
 
   val deletedSites: List<Site>
-    get() = (dataState as? LedgerDataState.Ready)?.sites.orEmpty().filter { it.isDeleted == true }
+    get() = (dataState as? LedgerDataState.Ready)?.sites.orEmpty().filter { it.isDeleted }
 
   val entries: List<HisabEntry>
-    get() =
-      (dataState as? LedgerDataState.Ready)?.entries.orEmpty()
-        .filter { it.isDeleted != true && sites.any { site -> site.id == it.siteId } }
+    get() {
+      val validSiteIds = sites.map { it.id }.toSet()
+      return (dataState as? LedgerDataState.Ready)?.entries.orEmpty()
+        .filter { !it.isDeleted && it.siteId in validSiteIds }
+    }
 
   val deletedEntries: List<HisabEntry>
-    get() = (dataState as? LedgerDataState.Ready)?.entries.orEmpty().filter { it.isDeleted == true }
+    get() = (dataState as? LedgerDataState.Ready)?.entries.orEmpty().filter { it.isDeleted }
 
   val subSites: List<SubSite>
-    get() =
-      (dataState as? LedgerDataState.Ready)?.subSites.orEmpty()
-        .filter { it.isDeleted != true && sites.any { site -> site.id == it.parentSiteId } }
+    get() {
+      val validSiteIds = sites.map { it.id }.toSet()
+      return (dataState as? LedgerDataState.Ready)?.subSites.orEmpty()
+        .filter { !it.isDeleted && it.parentSiteId in validSiteIds }
+    }
 
   val deletedSubSites: List<SubSite>
-    get() = (dataState as? LedgerDataState.Ready)?.subSites.orEmpty().filter { it.isDeleted == true }
+    get() = (dataState as? LedgerDataState.Ready)?.subSites.orEmpty().filter { it.isDeleted }
 
   val activeSite: Site?
     get() = sites.firstOrNull { it.id == selectedSiteId } ?: sites.firstOrNull()
 
-  val allSitesTotalBill: Long
-    get() = entries.sumOf { it.billAmount }
+  val allParties: List<String>
+    get() {
+      val map = LinkedHashMap<String, String>()
+      entries.forEach { e ->
+        val p = e.party.trim()
+        if (p.isNotEmpty()) map.putIfAbsent(p.lowercase(), p)
+      }
+      subSites.forEach { ss ->
+        val m = ss.mistriName.trim()
+        if (m.isNotEmpty()) map.putIfAbsent(m.lowercase(), m)
+      }
+      return map.values.sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+
+  val allUsedCategories: List<String>
+    get() = entries.map { it.category }.filter { it.isNotBlank() }.distinct().sorted()
+
+  val allSitesTotalEkun: Long
+    get() = subSites.sumOf { it.ekunAmount }
 
   val allSitesTotalPaid: Long
     get() = entries.sumOf { it.paidAmount }
 
-  val allSitesBaaki: Long
-    get() = maxOf(0L, allSitesTotalBill - allSitesTotalPaid)
+  val allSitesBaaki: Long?
+    get() = if (allSitesTotalEkun > 0L) allSitesTotalEkun - allSitesTotalPaid else null
+
+  val allSitesCashPaid: Long
+    get() = entries.filter { normalizePaymentMode(it.paymentMode) == "CASH" }.sumOf { it.paidAmount }
+
+  val allSitesOnlinePaid: Long
+    get() = entries.filter { normalizePaymentMode(it.paymentMode) != "CASH" }.sumOf { it.paidAmount }
 
   val siteSummaries: List<SiteSummary>
     get() {
       val q = homeSearchQuery.trim().lowercase()
       return sites
         .map { site ->
-          val siteEntries = entries.filter { it.siteId == site.id }
-          val totalBill = siteEntries.sumOf { it.billAmount }
-          val totalPaid = siteEntries.sumOf { it.paidAmount }
-          val baaki = maxOf(0L, totalBill - totalPaid)
-          val distinctCats =
-            siteEntries
-              .map { shortCategoryName(it.category) }
-              .distinct()
-              .take(3)
-              .joinToString(", ")
-          val subtitle =
-            if (siteEntries.isEmpty()) {
-              "Abhi koi entry nahi"
-            } else {
-              val entryWord = if (siteEntries.size == 1) "entry" else "entries"
-              "$distinctCats \u00B7 ${siteEntries.size} $entryWord"
-            }
+          val se = entries.filter { it.siteId == site.id }
+          val sSubs = subSites.filter { it.parentSiteId == site.id }
+          val subSum = sSubs.sumOf { it.ekunAmount }
+          val sEkun = if (subSum > 0L) subSum else site.ekunAmount
+          val sp = se.sumOf { it.paidAmount }
+          val bk = if (sEkun > 0L) sEkun - sp else null
+          val entryWord = if (se.size == 1) "entry" else "entries"
+          val subPart = if (sSubs.isNotEmpty()) " \u00B7 ${sSubs.size} sub-sites" else ""
           SiteSummary(
             site = site,
-            totalBill = totalBill,
-            totalPaid = totalPaid,
-            baaki = baaki,
-            entryCount = siteEntries.size,
-            subtitle = subtitle,
+            totalEkun = sEkun,
+            totalPaid = sp,
+            baaki = bk,
+            entryCount = se.size,
+            subSiteCount = sSubs.size,
+            subtitle = "${site.shortCode.ifBlank { site.name }} \u00B7 ${se.size} $entryWord$subPart",
           )
         }
         .filter { summary ->
           q.isEmpty() ||
             summary.site.name.lowercase().contains(q) ||
-            summary.site.shortCode.lowercase().contains(q) ||
-            summary.subtitle.lowercase().contains(q)
+            summary.site.shortCode.lowercase().contains(q)
         }
     }
 
   val partyBalances: List<PartyBalance>
     get() {
       val q = homeSearchQuery.trim().lowercase()
-      val grouped = entries.groupBy { Triple(it.siteId, it.category, it.party) }
-      return grouped.values
-        .mapNotNull { group ->
-          val first = group.firstOrNull() ?: return@mapNotNull null
-          val totalBill = group.sumOf { it.billAmount }
-          val totalPaid = group.sumOf { it.paidAmount }
-          val baaki = maxOf(0L, totalBill - totalPaid)
-          if (baaki <= 0L) return@mapNotNull null
-          val latestBillDetail =
-            group.firstOrNull { it.entryType == "BILL" && it.detail.isNotBlank() }?.detail.orEmpty()
-          val detailSummary =
-            buildString {
-              append(first.siteName)
-              append(" \u00B7 ")
-              append(first.category)
-              if (latestBillDetail.isNotBlank() && !latestBillDetail.equals("khadi supply", true)) {
-                val cleaned =
-                  latestBillDetail.removePrefix("reti ").removePrefix("Reti ").trim()
-                if (cleaned.isNotBlank()) {
-                  append(" \u00B7 ")
-                  append(cleaned)
-                }
-              }
-            }
+      val map = LinkedHashMap<String, MutableList<HisabEntry>>()
+      entries.forEach { e ->
+        val raw = e.party.trim().ifEmpty { "Unknown" }
+        map.getOrPut(raw.lowercase()) { mutableListOf() }.add(e)
+      }
+      return map.values
+        .map { list ->
+          val partyName = list.first().party.trim().ifEmpty { "Unknown" }
+          val siteNames = list.map { it.siteName }.filter { it.isNotBlank() }.distinct().joinToString(", ")
+          val cash = list.filter { normalizePaymentMode(it.paymentMode) == "CASH" }.sumOf { it.paidAmount }
+          val online = list.filter { normalizePaymentMode(it.paymentMode) != "CASH" }.sumOf { it.paidAmount }
           PartyBalance(
-            party = first.party,
-            siteId = first.siteId,
-            siteName = first.siteName,
-            category = first.category,
-            detailSummary = detailSummary,
-            totalBill = totalBill,
-            totalPaid = totalPaid,
-            baaki = baaki,
+            party = partyName,
+            sitesLabel = siteNames,
+            entryCount = list.size,
+            cashPaid = cash,
+            onlinePaid = online,
+            totalPaid = cash + online,
           )
         }
-        .sortedByDescending { it.baaki }
+        .sortedByDescending { it.totalPaid }
         .filter { pb ->
           q.isEmpty() ||
             pb.party.lowercase().contains(q) ||
-            pb.category.lowercase().contains(q) ||
-            pb.siteName.lowercase().contains(q) ||
-            pb.detailSummary.lowercase().contains(q)
+            pb.sitesLabel.lowercase().contains(q)
         }
     }
 
-  val pendingCountAllSites: Int
-    get() = partyBalances.size
+  val activeSiteSubSites: List<SubSite>
+    get() = subSites.filter { it.parentSiteId == activeSite?.id }
+
+  val activeSubSite: SubSite?
+    get() = activeSiteSubSites.firstOrNull { it.id == selectedSubSiteId }
 
   val activeSiteEntries: List<HisabEntry>
     get() {
@@ -214,177 +205,125 @@ data class SiteKhataUiState(
       }
     }
 
-  val activeSiteSubSites: List<SubSite>
-    get() = subSites.filter { it.parentSiteId == activeSite?.id }
-
-  val activeSubSite: SubSite?
-    get() = activeSiteSubSites.firstOrNull { it.id == selectedSubSiteId }
-
-  val activeSiteTotalBill: Long
-    get() = activeSiteEntries.sumOf { it.billAmount }
+  val activeSiteTotalEkun: Long
+    get() {
+      val sub = activeSubSite
+      if (sub != null) return sub.ekunAmount
+      val subSum = activeSiteSubSites.sumOf { it.ekunAmount }
+      return if (subSum > 0L) subSum else (activeSite?.ekunAmount ?: 0L)
+    }
 
   val activeSiteTotalPaid: Long
     get() = activeSiteEntries.sumOf { it.paidAmount }
 
-  val activeSiteBaaki: Long
-    get() = maxOf(0L, activeSiteTotalBill - activeSiteTotalPaid)
+  val activeSiteBaaki: Long?
+    get() = if (activeSiteTotalEkun > 0L) activeSiteTotalEkun - activeSiteTotalPaid else null
+
+  val activeSiteCashPaid: Long
+    get() = activeSiteEntries.filter { normalizePaymentMode(it.paymentMode) == "CASH" }.sumOf { it.paidAmount }
+
+  val activeSiteOnlinePaid: Long
+    get() = activeSiteEntries.filter { normalizePaymentMode(it.paymentMode) != "CASH" }.sumOf { it.paidAmount }
+
+  val activeSiteRunningBaakiByEntryId: Map<String, Long>
+    get() {
+      val ekun = activeSiteTotalEkun
+      if (activeSubSite == null || ekun <= 0L) return emptyMap()
+      var rem = ekun
+      val map = LinkedHashMap<String, Long>()
+      activeSiteEntries.sortedBy { it.entryTimeMillis }.forEach { e ->
+        rem -= e.paidAmount
+        map[e.id] = rem
+      }
+      return map
+    }
 
   val activeSiteCategorySummaries: List<CategorySummary>
     get() {
-      val siteEntries = activeSiteEntries
-      val allCategoryNames =
-        (DEFAULT_CATEGORIES + siteEntries.map { it.category }).distinct()
-      return allCategoryNames.map { catName ->
-        val catEntries = siteEntries.filter { it.category == catName }
-        val total = catEntries.sumOf { it.billAmount }
-        val paid = catEntries.sumOf { it.paidAmount }
-        val baaki = maxOf(0L, total - paid)
-        val pct =
-          if (total > 0L) ((paid.toDouble() / total.toDouble()) * 100.0).toInt().coerceIn(0, 100)
-          else 0
-        val lastParty =
-          catEntries.firstOrNull { it.entryType == "BILL" }?.party
-            ?: catEntries.firstOrNull()?.party
-            ?: "Supplier"
-        CategorySummary(
-          categoryName = catName,
-          totalBill = total,
-          totalPaid = paid,
-          baaki = baaki,
-          paidPercent = pct,
-          lastParty = lastParty,
-        )
-      }
-    }
-
-  val filteredActiveSiteCategories: List<CategorySummary>
-    get() {
-      val filtered =
-        when (categoryFilter) {
-          CategoryFilter.BAAKI_ONLY -> activeSiteCategorySummaries.filter { it.baaki > 0L }
-          CategoryFilter.PAID_ONLY ->
-            activeSiteCategorySummaries.filter { it.totalBill > 0L && it.baaki == 0L }
-          CategoryFilter.ALL -> activeSiteCategorySummaries
+      val list = activeSiteEntries
+      val totalSpend = list.sumOf { it.paidAmount }
+      return list.groupBy { it.category }
+        .map { (catName, catEntries) ->
+          val paid = catEntries.sumOf { it.paidAmount }
+          val cash = catEntries.filter { normalizePaymentMode(it.paymentMode) == "CASH" }.sumOf { it.paidAmount }
+          val online = paid - cash
+          val units = LinkedHashMap<String, Double>()
+          catEntries.forEach { e ->
+            val p = parseEntryQtyUnit(e)
+            val qVal = p.qty.toDoubleOrNull() ?: 0.0
+            if (qVal > 0.0 && p.unit.isNotBlank()) {
+              units[p.unit] = (units[p.unit] ?: 0.0) + qVal
+            }
+          }
+          val qtyText = units.entries.joinToString(" \u00B7 ") { (u, v) -> "${formatQtyNum(v)} $u" }
+          val share = if (totalSpend > 0L) ((paid.toDouble() / totalSpend.toDouble()) * 100.0).toInt().coerceIn(0, 100) else 0
+          CategorySummary(
+            categoryName = catName,
+            totalPaid = paid,
+            entryCount = catEntries.size,
+            cashPaid = cash,
+            onlinePaid = online,
+            qtyText = qtyText,
+            sharePercent = share,
+          )
         }
-      return when (categorySort) {
-        CategorySort.DEFAULT -> filtered
-        CategorySort.HIGHEST_BAAKI -> filtered.sortedByDescending { it.baaki }
-        CategorySort.HIGHEST_BILL -> filtered.sortedByDescending { it.totalBill }
-      }
+        .sortedByDescending { it.totalPaid }
     }
-
-  val activeSiteBaakiCategoryCount: Int
-    get() = activeSiteCategorySummaries.count { it.baaki > 0L }
 
   val historyActiveSite: Site?
-    get() = if (historySiteId == null) null else sites.firstOrNull { it.id == historySiteId }
+    get() = historySiteId?.let { id -> sites.firstOrNull { it.id == id } }
 
-  val historyScopedEntries: List<HisabEntry>
-    get() {
-      if (historySiteId == null) return entries
-      val siteEntries = entries.filter { it.siteId == historySiteId }
-      return if (historySiteId == selectedSiteId && selectedSubSiteId != null) {
-        siteEntries.filter { it.subSiteId == selectedSubSiteId }
-      } else {
-        siteEntries
-      }
-    }
+  val historyAvailableSubSites: List<SubSite>
+    get() = historySiteId?.let { id -> subSites.filter { it.parentSiteId == id } }.orEmpty()
 
-  val historySubSiteName: String?
-    get() = activeSubSite?.takeIf { historySiteId == selectedSiteId }?.name
+  val historyActiveSubSite: SubSite?
+    get() = historySubSiteId?.let { id -> historyAvailableSubSites.firstOrNull { it.id == id } }
 
-  val historyTotalBill: Long
-    get() = historyScopedEntries.sumOf { it.billAmount }
-
-  val historyTotalPaid: Long
-    get() = historyScopedEntries.sumOf { it.paidAmount }
-
-  val historyTotalBaaki: Long
-    get() = maxOf(0L, historyTotalBill - historyTotalPaid)
-
-  val allPassbookEvents: List<PassbookEvent>
-    get() {
-      val chronological = historyScopedEntries.sortedBy { it.entryTimeMillis }
-      val runningNetByKey = mutableMapOf<Pair<String, String>, Long>()
-      val events = mutableListOf<PassbookEvent>()
-
-      chronological.forEach { entry ->
-        val key = entry.siteId to entry.category
-        val prevNet = runningNetByKey[key] ?: 0L
-        val nextNet = prevNet + entry.billAmount - entry.paidAmount
-        runningNetByKey[key] = nextNet
-        val baakiAfter = maxOf(0L, nextNet)
-        val isPaymentOnly = entry.entryType == "PAYMENT"
-
-        val displayDetail =
-          when {
-            isPaymentOnly ->
-              entry.detail.ifBlank {
-                if (baakiAfter == 0L) "Full payment diya" else "Direct payment / advance"
-              }
-            entry.paidAmount >= entry.billAmount ->
-              if (entry.detail.isNotBlank()) "${entry.detail} \u00B7 Full paid" else "Full paid"
-            entry.paidAmount > 0L ->
-              if (entry.detail.isNotBlank()) {
-                "${entry.detail} \u00B7 Diya ${formatInr(entry.paidAmount)}"
-              } else {
-                "Bill \u00B7 Diya ${formatInr(entry.paidAmount)}"
-              }
-            else ->
-              if (entry.detail.isNotBlank()) "${entry.detail} \u00B7 Naya bill" else "Naya bill"
-          }
-
-        events.add(
-          PassbookEvent(
-            id = entry.id,
-            sourceEntryId = entry.id,
-            dateGroup = formatDateGroup(entry.entryTimeMillis),
-            entryType = entry.entryType,
-            isPayment = isPaymentOnly,
-            material = entry.category,
-            party = entry.party,
-            siteId = entry.siteId,
-            siteName = entry.siteName,
-            subSiteName = entry.subSiteName,
-            detail = displayDetail,
-            billAmount = entry.billAmount,
-            paidAmount = entry.paidAmount,
-            amount = if (isPaymentOnly) entry.paidAmount else entry.billAmount,
-            baakiAfter = baakiAfter,
-            paymentMode = entry.paymentMode,
-            timeLabel = formatTimeLabel(entry.entryTimeMillis),
-            sortMillis = entry.entryTimeMillis,
-            hasReceipt = entry.hasReceipt,
-            receiptImageBase64 = entry.receiptImageBase64,
-          )
-        )
-      }
-
-      return events.sortedByDescending { it.sortMillis }
-    }
-
-  val filteredPassbookEvents: List<PassbookEvent>
+  val historyFilteredEntries: List<HisabEntry>
     get() {
       val q = historySearchQuery.trim().lowercase()
-      return allPassbookEvents.filter { ev ->
-        val matchesType =
-          when (historyTypeFilter) {
-            HistoryTypeFilter.ALL -> true
-            HistoryTypeFilter.BILL -> ev.entryType == "BILL"
-            HistoryTypeFilter.PAYMENT -> ev.paidAmount > 0L
-          }
+      return entries.filter { e ->
+        val matchesSite = historySiteId == null || e.siteId == historySiteId
+        val matchesSub = historySubSiteId == null || e.subSiteId == historySubSiteId
+        val matchesParty = historyPartyFilter.isNullOrBlank() || e.party.trim().equals(historyPartyFilter.trim(), ignoreCase = true)
+        val matchesMode = historyModeFilter == "ALL" || normalizePaymentMode(e.paymentMode) == historyModeFilter
         val matchesQuery =
           q.isEmpty() ||
-            ev.material.lowercase().contains(q) ||
-            ev.party.lowercase().contains(q) ||
-            ev.detail.lowercase().contains(q) ||
-            ev.siteName.lowercase().contains(q) ||
-            ev.subSiteName.orEmpty().lowercase().contains(q) ||
-            ev.paymentMode.lowercase().contains(q)
-        matchesType && matchesQuery
+            e.party.lowercase().contains(q) ||
+            e.category.lowercase().contains(q) ||
+            e.detail.lowercase().contains(q) ||
+            e.siteName.lowercase().contains(q) ||
+            e.subSiteName.orEmpty().lowercase().contains(q)
+        matchesSite && matchesSub && matchesParty && matchesMode && matchesQuery
       }
     }
+
+  val historyTotalEkun: Long
+    get() {
+      if (!historyPartyFilter.isNullOrBlank()) return 0L
+      val sub = historyActiveSubSite
+      if (sub != null) return sub.ekunAmount
+      val site = historyActiveSite
+      if (site != null) {
+        val sum = historyAvailableSubSites.sumOf { it.ekunAmount }
+        return if (sum > 0L) sum else site.ekunAmount
+      }
+      return allSitesTotalEkun
+    }
+
+  val historyTotalPaid: Long
+    get() = historyFilteredEntries.sumOf { it.paidAmount }
+
+  val historyTotalBaaki: Long?
+    get() = if (historyTotalEkun > 0L) historyTotalEkun - historyTotalPaid else null
+
+  val historyCashPaid: Long
+    get() = historyFilteredEntries.filter { normalizePaymentMode(it.paymentMode) == "CASH" }.sumOf { it.paidAmount }
+
+  val historyOnlinePaid: Long
+    get() = historyFilteredEntries.filter { normalizePaymentMode(it.paymentMode) != "CASH" }.sumOf { it.paidAmount }
 }
+
 class SiteKhataViewModel(
   private val repository: SiteKhataRepository,
   private val currentUserId: String,
@@ -392,11 +331,11 @@ class SiteKhataViewModel(
 
   private val _selectedSiteId = MutableStateFlow<String?>(null)
   private val _selectedSubSiteId = MutableStateFlow<String?>(null)
-  private val _ledgerTab = MutableStateFlow(LedgerTab.MATERIALS)
-  private val _categoryFilter = MutableStateFlow(CategoryFilter.BAAKI_ONLY)
-  private val _categorySort = MutableStateFlow(CategorySort.DEFAULT)
+  private val _ledgerTab = MutableStateFlow(LedgerTab.ENTRIES)
   private val _historySiteId = MutableStateFlow<String?>(null)
-  private val _historyTypeFilter = MutableStateFlow(HistoryTypeFilter.ALL)
+  private val _historySubSiteId = MutableStateFlow<String?>(null)
+  private val _historyPartyFilter = MutableStateFlow<String?>(null)
+  private val _historyModeFilter = MutableStateFlow("ALL")
   private val _historySearchQuery = MutableStateFlow("")
   private val _homeSearchQuery = MutableStateFlow("")
   private val _isHomeSearchVisible = MutableStateFlow(false)
@@ -410,8 +349,9 @@ class SiteKhataViewModel(
       repository.observeSites(currentUserId),
       repository.observeEntries(currentUserId),
       repository.observeSubSites(currentUserId),
-    ) { sites, entries, subSites ->
-      LedgerDataState.Ready(sites = sites, entries = entries, subSites = subSites) as LedgerDataState
+      repository.observeFirmName(currentUserId),
+    ) { sites, entries, subSites, firmName ->
+      LedgerDataState.Ready(sites = sites, entries = entries, subSites = subSites, firmName = firmName) as LedgerDataState
     }
       .catch { error ->
         val firestoreError =
@@ -430,33 +370,24 @@ class SiteKhataViewModel(
       )
 
   private val ledgerControlsFlow =
-    combine(
-      _selectedSiteId,
-      _selectedSubSiteId,
-      _ledgerTab,
-      _categoryFilter,
-      _categorySort,
-    ) { siteId, subSiteId, tab, catFilter, catSort ->
-      LedgerControls(siteId, subSiteId, tab, catFilter, catSort)
+    combine(_selectedSiteId, _selectedSubSiteId, _ledgerTab) { siteId, subSiteId, tab ->
+      LedgerControls(siteId, subSiteId, tab)
     }
 
   private val historyControlsFlow =
     combine(
       _historySiteId,
-      _historyTypeFilter,
+      _historySubSiteId,
+      _historyPartyFilter,
+      _historyModeFilter,
       _historySearchQuery,
-    ) { siteId, typeFilter, query ->
-      HistoryControls(siteId, typeFilter, query)
+    ) { siteId, subSiteId, party, mode, query ->
+      HistoryControls(siteId, subSiteId, party, mode, query)
     }
 
   private val uiMiscFlow =
-    combine(
-      _homeSearchQuery,
-      _isHomeSearchVisible,
-      _isSubmitting,
-      _statusBanner,
-    ) { homeQuery, showHomeSearch, submitting, banner ->
-      UiMisc(homeQuery, showHomeSearch, submitting, banner)
+    combine(_homeSearchQuery, _isHomeSearchVisible, _isSubmitting, _statusBanner) { homeQ, showHomeS, sub, banner ->
+      UiMisc(homeQ, showHomeS, sub, banner)
     }
 
   val uiState: StateFlow<SiteKhataUiState> =
@@ -469,21 +400,27 @@ class SiteKhataViewModel(
       val sites = (dataState as? LedgerDataState.Ready)?.sites.orEmpty()
       val subSites = (dataState as? LedgerDataState.Ready)?.subSites.orEmpty()
       val effectiveSiteId =
-        ledgerCtrl.selectedSiteId?.takeIf { id -> sites.any { it.id == id && it.isDeleted != true } }
-          ?: sites.firstOrNull { it.isDeleted != true }?.id
+        ledgerCtrl.selectedSiteId?.takeIf { id -> sites.any { it.id == id && !it.isDeleted } }
+          ?: sites.firstOrNull { !it.isDeleted }?.id
       val effectiveSubSiteId =
         ledgerCtrl.selectedSubSiteId?.takeIf { id ->
-          subSites.any { it.id == id && it.parentSiteId == effectiveSiteId && it.isDeleted != true }
+          subSites.any { it.id == id && it.parentSiteId == effectiveSiteId && !it.isDeleted }
+        }
+      val effectiveHistorySiteId =
+        historyCtrl.siteId?.takeIf { id -> sites.any { it.id == id && !it.isDeleted } }
+      val effectiveHistorySubSiteId =
+        historyCtrl.subSiteId?.takeIf { id ->
+          subSites.any { it.id == id && it.parentSiteId == effectiveHistorySiteId && !it.isDeleted }
         }
       SiteKhataUiState(
         dataState = dataState,
         selectedSiteId = effectiveSiteId,
         selectedSubSiteId = effectiveSubSiteId,
         ledgerTab = ledgerCtrl.tab,
-        categoryFilter = ledgerCtrl.categoryFilter,
-        categorySort = ledgerCtrl.categorySort,
-        historySiteId = historyCtrl.siteId?.takeIf { id -> sites.any { it.id == id } },
-        historyTypeFilter = historyCtrl.typeFilter,
+        historySiteId = effectiveHistorySiteId,
+        historySubSiteId = effectiveHistorySubSiteId,
+        historyPartyFilter = historyCtrl.party,
+        historyModeFilter = historyCtrl.mode,
         historySearchQuery = historyCtrl.searchQuery,
         homeSearchQuery = misc.homeSearchQuery,
         isHomeSearchVisible = misc.isHomeSearchVisible,
@@ -498,7 +435,20 @@ class SiteKhataViewModel(
 
   init {
     viewModelScope.launch {
-      repository.ensureStarterWorkspaceIfNeeded(currentUserId)
+      repository.ensureProfileExists(currentUserId)
+    }
+  }
+
+  fun updateFirmName(name: String) {
+    if (_isSubmitting.value) return
+    viewModelScope.launch {
+      _isSubmitting.value = true
+      val res = repository.updateFirmName(currentUserId, name)
+      _isSubmitting.value = false
+      res.fold(
+        onSuccess = { showStatusBanner("Firm / PDF naam update ho gaya!", true) },
+        onFailure = { showStatusBanner(friendlyErrorMessage(it, "Naam update nahi hua."), false) },
+      )
     }
   }
 
@@ -509,27 +459,104 @@ class SiteKhataViewModel(
 
   fun selectSubSite(subSiteId: String?) {
     _selectedSubSiteId.value = subSiteId
-    if (subSiteId != null) {
-      _historySiteId.value = _selectedSiteId.value
-    }
   }
 
-  fun createSubSite(name: String) {
-    val parentSiteId = uiState.value.activeSite?.id ?: return
+  fun saveSubSite(
+    parentSiteId: String,
+    existingId: String?,
+    name: String,
+    ekunAmount: Long,
+    estimatedCost: String,
+    gaavSite: String,
+    yojanaLevel: String,
+    yojanaName: String,
+    workName: String,
+    workDetail: String,
+    tollPercent: Double,
+    mistriName: String,
+    workMode: String,
+    onDone: () -> Unit = {},
+  ) {
     if (_isSubmitting.value) return
     viewModelScope.launch {
       _isSubmitting.value = true
-      val result = repository.createSubSite(currentUserId, parentSiteId, name)
-      _isSubmitting.value = false
-      result.fold(
-        onSuccess = { id ->
-          _selectedSubSiteId.value = id
-          showStatusBanner("Sub-site \"$name\" added.", true)
-        },
-        onFailure = { error ->
-          showStatusBanner(friendlyErrorMessage(error, "Could not create sub-site."), false)
-        },
+      val res = repository.saveSubSite(
+        userId = currentUserId,
+        parentSiteId = parentSiteId,
+        existingId = existingId,
+        name = name,
+        ekunAmount = ekunAmount,
+        estimatedCost = estimatedCost,
+        gaavSite = gaavSite,
+        yojanaLevel = yojanaLevel,
+        yojanaName = yojanaName,
+        workName = workName,
+        workDetail = workDetail,
+        tollPercent = tollPercent,
+        mistriName = mistriName,
+        workMode = workMode,
       )
+      _isSubmitting.value = false
+      res.fold(
+        onSuccess = { id ->
+          if (existingId.isNullOrBlank()) _selectedSubSiteId.value = id
+          showStatusBanner(if (existingId.isNullOrBlank()) "Sub-site \"$name\" add ho gaya!" else "Sub-site update ho gaya!", true)
+          onDone()
+        },
+        onFailure = { showStatusBanner(friendlyErrorMessage(it, "Sub-site save nahi hua."), false) },
+      )
+    }
+  }
+
+  fun savePdfHeaderMeta(
+    siteId: String?,
+    subSiteId: String?,
+    gaavSite: String,
+    estimatedCost: String,
+    ekunAmount: Long,
+    yojanaLevel: String,
+    yojanaName: String,
+    workName: String,
+    workDetail: String,
+    tollPercent: Double,
+    mistriName: String,
+    workMode: String,
+  ) {
+    viewModelScope.launch {
+      if (!subSiteId.isNullOrBlank() && !siteId.isNullOrBlank()) {
+        val existing = uiState.value.subSites.firstOrNull { it.id == subSiteId } ?: return@launch
+        repository.saveSubSite(
+          userId = currentUserId,
+          parentSiteId = siteId,
+          existingId = subSiteId,
+          name = existing.name,
+          ekunAmount = ekunAmount,
+          estimatedCost = estimatedCost,
+          gaavSite = gaavSite,
+          yojanaLevel = yojanaLevel,
+          yojanaName = yojanaName,
+          workName = workName,
+          workDetail = workDetail,
+          tollPercent = tollPercent,
+          mistriName = mistriName,
+          workMode = workMode,
+        )
+      } else if (!siteId.isNullOrBlank()) {
+        repository.updateSiteProjectMeta(
+          userId = currentUserId,
+          siteId = siteId,
+          gaavSite = gaavSite,
+          estimatedCost = estimatedCost,
+          ekunAmount = ekunAmount,
+          yojanaLevel = yojanaLevel,
+          yojanaName = yojanaName,
+          workName = workName,
+          workDetail = workDetail,
+          tollPercent = tollPercent,
+          mistriName = mistriName,
+          workMode = workMode,
+        )
+      }
     }
   }
 
@@ -537,20 +564,21 @@ class SiteKhataViewModel(
     _ledgerTab.value = tab
   }
 
-  fun setCategoryFilter(filter: CategoryFilter) {
-    _categoryFilter.value = filter
-  }
-
-  fun setCategorySort(sort: CategorySort) {
-    _categorySort.value = sort
-  }
-
   fun setHistorySiteFilter(siteId: String?) {
     _historySiteId.value = siteId
+    _historySubSiteId.value = null
   }
 
-  fun setHistoryTypeFilter(filter: HistoryTypeFilter) {
-    _historyTypeFilter.value = filter
+  fun setHistorySubSiteFilter(subSiteId: String?) {
+    _historySubSiteId.value = subSiteId
+  }
+
+  fun setHistoryPartyFilter(party: String?) {
+    _historyPartyFilter.value = party?.takeIf { it.isNotBlank() }
+  }
+
+  fun setHistoryModeFilter(mode: String) {
+    _historyModeFilter.value = mode
   }
 
   fun setHistorySearchQuery(query: String) {
@@ -589,22 +617,24 @@ class SiteKhataViewModel(
       result.fold(
         onSuccess = { newId ->
           _selectedSiteId.value = newId
-          showStatusBanner("Site \"$name\" added!", isSuccess = true)
+          showStatusBanner("Site \"$name\" ban gayi!", isSuccess = true)
           onCreated(newId)
         },
         onFailure = { error ->
-          showStatusBanner(friendlyErrorMessage(error, "Could not create site."), isSuccess = false)
+          showStatusBanner(friendlyErrorMessage(error, "Site create nahi hui."), isSuccess = false)
         },
       )
     }
   }
 
-  fun addBillEntry(
+  fun addHisabEntry(
     site: Site,
     category: String,
     party: String,
     detail: String,
-    billAmount: Long,
+    quantity: Double?,
+    unit: String,
+    note: String,
     paidAmount: Long,
     paymentMode: String = "CASH",
     receiptImageBase64: String = "",
@@ -618,14 +648,16 @@ class SiteKhataViewModel(
     viewModelScope.launch {
       _isSubmitting.value = true
       val result =
-        repository.addBillEntry(
+        repository.addHisabEntry(
           userId = currentUserId,
           siteId = site.id,
           siteName = site.shortCode.ifBlank { site.name },
           category = category,
           party = party,
           detail = detail,
-          billAmount = billAmount,
+          quantity = quantity,
+          unit = unit,
+          note = note,
           paidAmount = paidAmount,
           paymentMode = paymentMode,
           receiptImageBase64 = receiptImageBase64,
@@ -636,56 +668,11 @@ class SiteKhataViewModel(
       _isSubmitting.value = false
       result.fold(
         onSuccess = {
-          showStatusBanner("Entry Saved! ${site.name} live ledger updated.", isSuccess = true)
+          showStatusBanner("Hisab save ho gaya! Live cloud sync complete.", isSuccess = true)
           onSuccess()
         },
         onFailure = { error ->
-          val msg = friendlyErrorMessage(error, "Entry save nahi hui. Kripya dobara koshish karein.")
-          showStatusBanner(msg, isSuccess = false)
-          onError(msg)
-        },
-      )
-    }
-  }
-
-  fun recordPayment(
-    site: Site,
-    category: String,
-    party: String,
-    detail: String,
-    paidAmount: Long,
-    paymentMode: String = "CASH",
-    receiptImageBase64: String = "",
-    subSiteId: String? = null,
-    subSiteName: String? = null,
-    onSuccess: () -> Unit = {},
-    onError: (String) -> Unit = {},
-  ) {
-    if (_isSubmitting.value) return
-    viewModelScope.launch {
-      _isSubmitting.value = true
-      val result =
-        repository.recordPayment(
-          userId = currentUserId,
-          siteId = site.id,
-          siteName = site.shortCode.ifBlank { site.name },
-          category = category,
-          party = party,
-          detail = detail,
-          paidAmount = paidAmount,
-          paymentMode = paymentMode,
-          receiptImageBase64 = receiptImageBase64,
-          subSiteId = subSiteId,
-          subSiteName = subSiteName,
-        )
-      _isSubmitting.value = false
-      result.fold(
-        onSuccess = {
-          showStatusBanner("Payment Saved! ${formatInrSafe(paidAmount)} ledger mein jud gaya.", isSuccess = true)
-          onSuccess()
-        },
-        onFailure = { error ->
-          val msg = friendlyErrorMessage(error, "Payment save nahi hua.")
+          val msg = friendlyErrorMessage(error, "Entry save nahi hui.")
           showStatusBanner(msg, isSuccess = false)
           onError(msg)
         },
@@ -698,13 +685,14 @@ class SiteKhataViewModel(
     category: String,
     party: String,
     detail: String,
-    billAmount: Long,
+    quantity: Double?,
+    unit: String,
+    note: String,
     paidAmount: Long,
     paymentMode: String,
     newReceiptBase64: String? = null,
     removeReceipt: Boolean = false,
     onSuccess: () -> Unit = {},
-    onError: (String) -> Unit = {},
   ) {
     if (_isSubmitting.value) return
     viewModelScope.launch {
@@ -716,7 +704,9 @@ class SiteKhataViewModel(
           category = category,
           party = party,
           detail = detail,
-          billAmount = billAmount,
+          quantity = quantity,
+          unit = unit,
+          note = note,
           paidAmount = paidAmount,
           paymentMode = paymentMode,
           newReceiptBase64 = newReceiptBase64,
@@ -729,58 +719,54 @@ class SiteKhataViewModel(
             removeReceipt -> receiptCache.remove(existing.id)
             !newReceiptBase64.isNullOrBlank() -> receiptCache[existing.id] = newReceiptBase64
           }
-          showStatusBanner("Entry Updated! Hisab live update ho gaya.", isSuccess = true)
+          showStatusBanner("Entry update ho gayi!", isSuccess = true)
           onSuccess()
         },
         onFailure = { error ->
-          val msg = friendlyErrorMessage(error, "Entry update nahi hui.")
-          showStatusBanner(msg, isSuccess = false)
-          onError(msg)
+          showStatusBanner(friendlyErrorMessage(error, "Entry update nahi hui."), isSuccess = false)
         },
       )
     }
   }
 
-  fun deleteEntry(entryId: String) {
-    setEntryDeleted(entryId, deleted = true)
-  }
+  fun deleteEntry(entryId: String) = setEntryDeleted(entryId, deleted = true)
 
   fun setSiteDeleted(siteId: String, deleted: Boolean) {
     runDeleteAction(
-      successMessage = if (deleted) "Site moved to Recycle Bin." else "Site restored.",
-      fallback = if (deleted) "Could not move site to Recycle Bin." else "Could not restore site.",
+      successMessage = if (deleted) "Site Recycle Bin mein move ho gayi." else "Site restore ho gayi!",
+      fallback = "Action failed.",
     ) { repository.setSiteDeleted(currentUserId, siteId, deleted) }
   }
 
   fun setSubSiteDeleted(subSiteId: String, deleted: Boolean) {
     runDeleteAction(
-      successMessage = if (deleted) "Sub-site moved to Recycle Bin." else "Sub-site restored.",
-      fallback = if (deleted) "Could not move sub-site to Recycle Bin." else "Could not restore sub-site.",
+      successMessage = if (deleted) "Sub-site Recycle Bin mein move ho gaya." else "Sub-site restore ho gaya!",
+      fallback = "Action failed.",
     ) { repository.setSubSiteDeleted(currentUserId, subSiteId, deleted) }
   }
 
   fun setEntryDeleted(entryId: String, deleted: Boolean) {
     runDeleteAction(
-      successMessage = if (deleted) "Entry moved to Recycle Bin." else "Entry restored.",
-      fallback = if (deleted) "Could not move entry to Recycle Bin." else "Could not restore entry.",
+      successMessage = if (deleted) "Entry Recycle Bin mein move ho gayi." else "Entry restore ho gayi!",
+      fallback = "Action failed.",
     ) { repository.setEntryDeleted(currentUserId, entryId, deleted) }
     if (deleted) receiptCache.remove(entryId)
   }
 
   fun permanentlyDeleteSite(siteId: String) {
-    runDeleteAction("Site deleted forever.", "Could not permanently delete site.") {
+    runDeleteAction("Site hamesha ke liye delete ho gayi.", "Delete failed.") {
       repository.permanentlyDeleteSite(currentUserId, siteId)
     }
   }
 
   fun permanentlyDeleteSubSite(subSiteId: String) {
-    runDeleteAction("Sub-site deleted forever.", "Could not permanently delete sub-site.") {
+    runDeleteAction("Sub-site hamesha ke liye delete ho gaya.", "Delete failed.") {
       repository.permanentlyDeleteSubSite(currentUserId, subSiteId)
     }
   }
 
   fun permanentlyDeleteEntry(entryId: String) {
-    runDeleteAction("Entry deleted forever.", "Could not permanently delete entry.") {
+    runDeleteAction("Entry hamesha ke liye delete ho gayi.", "Delete failed.") {
       repository.permanentlyDeleteEntry(currentUserId, entryId)
     }
     receiptCache.remove(entryId)
@@ -797,12 +783,8 @@ class SiteKhataViewModel(
       val result = operation()
       _isSubmitting.value = false
       result.fold(
-        onSuccess = {
-          showStatusBanner(successMessage, isSuccess = true)
-        },
-        onFailure = { error ->
-          showStatusBanner(friendlyErrorMessage(error, fallback), isSuccess = false)
-        },
+        onSuccess = { showStatusBanner(successMessage, isSuccess = true) },
+        onFailure = { showStatusBanner(friendlyErrorMessage(it, fallback), isSuccess = false) },
       )
     }
   }
@@ -824,9 +806,7 @@ class SiteKhataViewModel(
       val res = repository.getReceiptBase64(currentUserId, entryId)
       res.fold(
         onSuccess = { base64 ->
-          if (!base64.isNullOrBlank()) {
-            receiptCache[entryId] = base64
-          }
+          if (!base64.isNullOrBlank()) receiptCache[entryId] = base64
           onResult(base64)
         },
         onFailure = {
@@ -837,13 +817,11 @@ class SiteKhataViewModel(
     }
   }
 
-  private fun formatInrSafe(amount: Long): String = com.example.data.formatInr(amount)
-
   private fun friendlyErrorMessage(error: Throwable, fallback: String): String {
     val raw = error.message.orEmpty()
     return when {
       raw.contains("PERMISSION_DENIED", ignoreCase = true) ->
-        "Permission denied: Firebase Console mein naye Firestore Rules Publish karein."
+        "Permission denied: Firebase Rules check karein."
       raw.isNotBlank() -> raw
       else -> fallback
     }
@@ -853,13 +831,13 @@ class SiteKhataViewModel(
     val selectedSiteId: String?,
     val selectedSubSiteId: String?,
     val tab: LedgerTab,
-    val categoryFilter: CategoryFilter,
-    val categorySort: CategorySort,
   )
 
   private data class HistoryControls(
     val siteId: String?,
-    val typeFilter: HistoryTypeFilter,
+    val subSiteId: String?,
+    val party: String?,
+    val mode: String,
     val searchQuery: String,
   )
 

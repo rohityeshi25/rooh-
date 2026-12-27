@@ -25,23 +25,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddBusiness
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Construction
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,10 +48,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -62,31 +62,40 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.PartyBalance
 import com.example.data.SiteSummary
+import com.example.data.formatBaakiDisplay
 import com.example.data.formatInr
+import com.example.ui.components.CashOnlineBreakdownStrip
 import com.example.ui.components.HeaderIconButton
+import com.example.ui.components.PdfBuilderBottomSheet
 import com.example.ui.components.ProfileSettingsBottomSheet
 import com.example.ui.components.RecycleBinBottomSheet
 import com.example.ui.components.SiteChipPill
 import com.example.ui.components.SiteKhataHeaderLogoBox
-import com.example.ui.components.StatusBadge
+import com.example.ui.components.SyncedBadgePill
 import com.example.ui.components.siteIconVector
 import com.example.ui.components.siteKhataTextFieldColors
 import com.example.ui.theme.SiteKhataMonoStyles
-import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.extendedColors
+import com.example.util.PdfProjectMeta
+import com.example.util.exportAndShareCsv
+import com.example.util.generateAndShareHisabPdf
 import com.example.viewmodel.LedgerDataState
 import com.example.viewmodel.SiteKhataUiState
+import kotlinx.coroutines.launch
 
 @Composable
 fun AllSitesHomeScreen(
   uiState: SiteKhataUiState,
   userEmail: String?,
   onOpenSiteLedger: (String) -> Unit,
-  onOpenPartyHistory: (siteId: String, party: String) -> Unit,
+  onOpenPartyHistory: (party: String) -> Unit,
   onNewSiteClick: () -> Unit,
   onAddHisabClick: () -> Unit,
   onToggleSearch: () -> Unit,
   onSearchQueryChange: (String) -> Unit,
+  onSaveFirmName: (String) -> Unit,
+  onSavePdfMeta: (siteId: String?, subSiteId: String?, meta: PdfProjectMeta) -> Unit,
+  onNotifyUser: (message: String, isSuccess: Boolean) -> Unit,
   onSignOutClick: () -> Unit,
   isDarkTheme: Boolean,
   onDarkThemeChange: (Boolean) -> Unit,
@@ -98,439 +107,250 @@ fun AllSitesHomeScreen(
   onDeleteEntryForever: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   var showProfileSettings by remember { mutableStateOf(false) }
   var showRecycleBin by remember { mutableStateOf(false) }
+  var pdfPreset by remember { mutableStateOf<Triple<String?, String?, String?>?>(null) }
+  var isExporting by remember { mutableStateOf(false) }
 
-  Column(
-    modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-  ) {
-    // Sticky Top App Header matching Stitch All Sites Home
-    Surface(
-      color = MaterialTheme.colorScheme.surface,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
+  Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
       Column {
         Row(
-          modifier =
-            Modifier.fillMaxWidth()
-              .statusBarsPadding()
-              .padding(horizontal = 16.dp, vertical = 12.dp),
+          modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-          ) {
-            SiteKhataHeaderLogoBox(
-              icon = Icons.Outlined.Construction,
-              contentDescription = stringResource(R.string.cd_app_logo),
-            )
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            SiteKhataHeaderLogoBox(Icons.Outlined.Construction, stringResource(R.string.cd_app_logo))
             Column {
-              Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-              )
-              Text(
-                text = stringResource(R.string.app_tagline),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-              )
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                SyncedBadgePill(isSynced = uiState.isSynced)
+              }
+              Text(uiState.firmName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
           }
-
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            SiteChipPill(
-              label = stringResource(R.string.action_new_site),
-              icon = Icons.Outlined.AddBusiness,
-              onClick = onNewSiteClick,
-              testTag = "nayi_site_chip",
-            )
-            HeaderIconButton(
-              icon = if (uiState.isHomeSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
-              contentDescription = stringResource(R.string.cd_search),
-              onClick = onToggleSearch,
-              testTag = "home_search_button",
-            )
-            Box {
-              HeaderIconButton(
-                icon = Icons.Outlined.AccountCircle,
-                contentDescription = stringResource(R.string.cd_account),
-                onClick = { showProfileSettings = true },
-                testTag = "account_menu_button",
-              )
-            }
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SiteChipPill("+ Site", Icons.Outlined.AddBusiness, onNewSiteClick, "nayi_site_chip")
+            HeaderIconButton(Icons.Outlined.PictureAsPdf, "PDF Report", { pdfPreset = Triple(null, null, null) }, "home_pdf_button")
+            HeaderIconButton(if (uiState.isHomeSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search, stringResource(R.string.cd_search), onToggleSearch, "home_search_button")
+            HeaderIconButton(Icons.Outlined.AccountCircle, stringResource(R.string.cd_account), { showProfileSettings = true }, "account_menu_button")
           }
-
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       }
     }
 
-    // Inline Search Bar
     AnimatedVisibility(visible = uiState.isHomeSearchVisible) {
       OutlinedTextField(
         value = uiState.homeSearchQuery,
         onValueChange = onSearchQueryChange,
         placeholder = { Text(stringResource(R.string.placeholder_search_sites)) },
-        leadingIcon = {
-          Icon(
-            imageVector = Icons.Outlined.Search,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingIcon = {
           if (uiState.homeSearchQuery.isNotEmpty()) {
-            IconButton(onClick = { onSearchQueryChange("") }) {
-              Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.cd_close),
-              )
-            }
+            IconButton(onClick = { onSearchQueryChange("") }) { Icon(Icons.Outlined.Close, contentDescription = "Clear") }
           }
         },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
         colors = siteKhataTextFieldColors(),
-        modifier =
-          Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("home_search_input"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
       )
     }
 
-    // Scrollable Body + Sticky Action CTA
-    Box(
-      modifier = Modifier.weight(1f).fillMaxWidth(),
-      contentAlignment = Alignment.TopCenter,
-    ) {
+    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
       when (val dataState = uiState.dataState) {
-        is LedgerDataState.Loading -> {
-          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-          }
-        }
-        is LedgerDataState.Error -> {
-          Box(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = MaterialTheme.colorScheme.errorContainer,
-              modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp),
-            ) {
-              Text(
-                text = dataState.message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.padding(16.dp),
-              )
-            }
+        is LedgerDataState.Loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        is LedgerDataState.Error -> Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+          Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+            Text(dataState.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(16.dp))
           }
         }
         is LedgerDataState.Ready -> {
           LazyColumn(
             modifier = Modifier.fillMaxSize().widthIn(max = 600.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
-            // Overall Balance Hero Card
             item(key = "hero_balance") {
               OverallBalanceHeroCard(
                 totalBaaki = uiState.allSitesBaaki,
-                totalBill = uiState.allSitesTotalBill,
+                totalEkun = uiState.allSitesTotalEkun,
                 totalPaid = uiState.allSitesTotalPaid,
-                pendingCount = uiState.pendingCountAllSites,
               )
             }
-
-            // Aapki Sites Section
-            item(key = "sites_header") {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Text(
-                  text = "Aapki Sites (${uiState.siteSummaries.size})",
-                  style = MaterialTheme.typography.headlineMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                  text = stringResource(R.string.label_tap_to_open),
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
+            item(key = "home_mode_strip") {
+              CashOnlineBreakdownStrip(uiState.allSitesCashPaid, uiState.allSitesOnlinePaid, uiState.entries.size)
             }
-
+            item(key = "sites_header") {
+              Text("Aapki Sites (${uiState.siteSummaries.size})", style = MaterialTheme.typography.headlineMedium)
+            }
             if (uiState.siteSummaries.isEmpty()) {
               item(key = "empty_sites") {
-                Surface(
-                  shape = RoundedCornerShape(16.dp),
-                  color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                  modifier = Modifier.fillMaxWidth(),
-                ) {
-                  Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Outlined.AddBusiness,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(28.dp),
-                    )
-                    Text(
-                      text = stringResource(R.string.empty_sites_title),
-                      style = MaterialTheme.typography.titleMedium,
-                      color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                      text = stringResource(R.string.empty_sites_subtitle),
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      textAlign = TextAlign.Center,
-                    )
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+                  Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Outlined.AddBusiness, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Text("Koi Site Nahi Hai", style = MaterialTheme.typography.titleMedium)
+                    Text("Upar '+ Site' button se apni pehli site banayein.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                   }
                 }
               }
             } else {
-              items(
-                items = uiState.siteSummaries,
-                key = { "site_${it.site.id}" },
-              ) { summary ->
+              items(uiState.siteSummaries, key = { "site_${it.site.id}" }) { summary ->
                 SiteSummaryCard(
                   summary = summary,
                   onClick = { onOpenSiteLedger(summary.site.id) },
+                  onSitePdfClick = { pdfPreset = Triple(summary.site.id, null, null) },
                 )
               }
             }
 
-            // Party / Naam Baaki Section
             item(key = "party_header") {
-              val supplierWord = if (uiState.partyBalances.size == 1) "supplier" else "suppliers"
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Text(
-                  text = stringResource(R.string.label_party_naam_baaki),
-                  style = MaterialTheme.typography.headlineMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                  text = "${uiState.partyBalances.size} $supplierWord",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
+              Text("Party / Mistri Wise Total Diya (${uiState.partyBalances.size})", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 6.dp))
             }
-
             if (uiState.partyBalances.isEmpty()) {
               item(key = "empty_parties") {
-                Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                  modifier = Modifier.fillMaxWidth(),
-                ) {
-                  Text(
-                    text = stringResource(R.string.empty_party_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                  )
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+                  Text("Abhi koi payment entry nahi hai.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                 }
               }
             } else {
-              items(
-                items = uiState.partyBalances,
-                key = { "party_${it.siteId}_${it.category}_${it.party}" },
-              ) { partyBalance ->
-                PartyBaakiCard(
-                  partyBalance = partyBalance,
-                  onClick = { onOpenPartyHistory(partyBalance.siteId, partyBalance.party) },
+              items(uiState.partyBalances, key = { "party_${it.party}" }) { pb ->
+                PartyDiyaCard(
+                  partyBalance = pb,
+                  onClick = { onOpenPartyHistory(pb.party) },
+                  onPdfClick = { pdfPreset = Triple(null, null, pb.party) },
                 )
               }
             }
-
-            item(key = "bottom_spacer") { Spacer(Modifier.height(4.dp)) }
+            item(key = "home_bottom_sp") { Spacer(Modifier.height(6.dp)) }
           }
         }
       }
-
-      if (showProfileSettings) {
-        ProfileSettingsBottomSheet(
-          userEmail = userEmail,
-          isDarkTheme = isDarkTheme,
-          onDarkThemeChange = onDarkThemeChange,
-          onOpenRecycleBin = {
-            showProfileSettings = false
-            showRecycleBin = true
-          },
-          onSignOut = {
-            showProfileSettings = false
-            onSignOutClick()
-          },
-          onDismiss = { showProfileSettings = false },
-        )
-      }
-
-      if (showRecycleBin) {
-        RecycleBinBottomSheet(
-          deletedSites = uiState.deletedSites,
-          deletedSubSites = uiState.deletedSubSites,
-          deletedEntries = uiState.deletedEntries,
-          siteNames = (uiState.sites + uiState.deletedSites).associate { it.id to it.name },
-          onRestoreSite = onRestoreSite,
-          onRestoreSubSite = onRestoreSubSite,
-          onRestoreEntry = onRestoreEntry,
-          onDeleteSiteForever = onDeleteSiteForever,
-          onDeleteSubSiteForever = onDeleteSubSiteForever,
-          onDeleteEntryForever = onDeleteEntryForever,
-          onDismiss = { showRecycleBin = false },
-        )
-      }
     }
 
-    // Sticky Bottom Action Bar matching Stitch Home
-    Surface(
-      color = MaterialTheme.colorScheme.surface,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
       Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Box(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-          contentAlignment = Alignment.Center,
-        ) {
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
           Button(
             onClick = onAddHisabClick,
             enabled = uiState.sites.isNotEmpty(),
-            shape = RoundedCornerShape(8.dp),
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.extendedColors.success,
-                contentColor = MaterialTheme.extendedColors.onSuccess,
-              ),
-            modifier =
-              Modifier.fillMaxWidth()
-                .widthIn(max = 600.dp)
-                .heightIn(min = 48.dp)
-                .testTag("home_add_hisab_button"),
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.extendedColors.success, contentColor = MaterialTheme.extendedColors.onSuccess),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp).heightIn(min = 48.dp).testTag("home_add_hisab_button"),
           ) {
-            Icon(
-              imageVector = Icons.Outlined.Add,
-              contentDescription = null,
-              modifier = Modifier.size(20.dp),
-            )
+            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(
-              text = stringResource(R.string.action_add_hisab),
-              style = MaterialTheme.typography.labelLarge,
-            )
+            Text(stringResource(R.string.action_add_hisab), style = MaterialTheme.typography.labelLarge)
           }
         }
       }
     }
   }
+
+  if (showProfileSettings) {
+    ProfileSettingsBottomSheet(
+      userEmail = userEmail,
+      firmName = uiState.firmName,
+      onSaveFirmName = onSaveFirmName,
+      isDarkTheme = isDarkTheme,
+      onDarkThemeChange = onDarkThemeChange,
+      onOpenRecycleBin = { showProfileSettings = false; showRecycleBin = true },
+      onSignOut = { showProfileSettings = false; onSignOutClick() },
+      onDismiss = { showProfileSettings = false },
+    )
+  }
+
+  if (showRecycleBin) {
+    RecycleBinBottomSheet(
+      deletedSites = uiState.deletedSites,
+      deletedSubSites = uiState.deletedSubSites,
+      deletedEntries = uiState.deletedEntries,
+      siteNames = (uiState.sites + uiState.deletedSites).associate { it.id to it.name },
+      onRestoreSite = onRestoreSite,
+      onRestoreSubSite = onRestoreSubSite,
+      onRestoreEntry = onRestoreEntry,
+      onDeleteSiteForever = onDeleteSiteForever,
+      onDeleteSubSiteForever = onDeleteSubSiteForever,
+      onDeleteEntryForever = onDeleteEntryForever,
+      onDismiss = { showRecycleBin = false },
+    )
+  }
+
+  val activePreset = pdfPreset
+  if (activePreset != null) {
+    PdfBuilderBottomSheet(
+      sites = uiState.sites,
+      allSubSites = uiState.subSites,
+      allEntries = uiState.entries,
+      allParties = uiState.allParties,
+      allUsedCategories = uiState.allUsedCategories,
+      firmName = uiState.firmName,
+      initialSiteId = activePreset.first,
+      initialSubSiteId = activePreset.second,
+      initialParty = activePreset.third,
+      isBusy = isExporting,
+      onDismiss = { pdfPreset = null },
+      onExportCsv = { list, tag ->
+        scope.launch {
+          isExporting = true
+          val res = exportAndShareCsv(context, list, tag)
+          isExporting = false
+          res.onFailure { onNotifyUser(it.message ?: "CSV export failed", false) }
+        }
+      },
+      onGeneratePdf = { cfg, list, saveSiteId, saveSubSiteId ->
+        onSavePdfMeta(saveSiteId, saveSubSiteId, cfg.meta)
+        scope.launch {
+          isExporting = true
+          val res = generateAndShareHisabPdf(context, cfg, list, uiState.firmName)
+          isExporting = false
+          pdfPreset = null
+          res.onFailure { onNotifyUser(it.message ?: "PDF banane mein dikkat aayi", false) }
+        }
+      },
+    )
+  }
 }
 
 @Composable
-private fun OverallBalanceHeroCard(
-  totalBaaki: Long,
-  totalBill: Long,
-  totalPaid: Long,
-  pendingCount: Int,
-) {
+private fun OverallBalanceHeroCard(totalBaaki: Long?, totalEkun: Long, totalPaid: Long) {
   val ext = MaterialTheme.extendedColors
+  val baakiColor = when {
+    totalBaaki == null -> MaterialTheme.colorScheme.onSurfaceVariant
+    totalBaaki < 0L -> MaterialTheme.colorScheme.error
+    totalBaaki > 0L -> ext.warning
+    else -> ext.success
+  }
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLowest,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     shadowElevation = 1.dp,
-    modifier = Modifier.fillMaxWidth().testTag("overall_balance_hero_card"),
+    modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(
-      modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.label_kul_baaki_all_sites),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(2.dp))
-          Text(
-            text = formatInr(totalBaaki),
-            style = SiteKhataMonoStyles.displayMobile,
-            color = MaterialTheme.colorScheme.primary,
-          )
-        }
-        StatusBadge(
-          text =
-            if (pendingCount > 0) "$pendingCount Pending"
-            else stringResource(R.string.label_all_paid),
-          isPending = pendingCount > 0,
-        )
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Column {
+        Text("Kul Baaki (Sub-Sites Budget)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(formatBaakiDisplay(totalBaaki), style = SiteKhataMonoStyles.displayMobile, color = baakiColor)
       }
-
       Row(
-        modifier =
-          Modifier.fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(12.dp),
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(12.dp))
+          .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(12.dp),
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.label_total_bill),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(2.dp))
-          Text(
-            text = formatInr(totalBill),
-            style = SiteKhataMonoStyles.monoMd,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
+          Text("Total Ekun Amount", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(if (totalEkun > 0L) formatInr(totalEkun) else "-", style = SiteKhataMonoStyles.monoMd)
         }
-        VerticalDivider(
-          color = MaterialTheme.colorScheme.outlineVariant,
-          modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
-        )
+        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp))
         Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.label_total_diya_paid),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(2.dp))
-          Text(
-            text = formatInr(totalPaid),
-            style = SiteKhataMonoStyles.monoMd,
-            color = ext.cashOut,
-          )
+          Text("Total Diya (Paid)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(formatInr(totalPaid), style = SiteKhataMonoStyles.monoMd, color = ext.cashOut)
         }
       }
     }
@@ -538,149 +358,45 @@ private fun OverallBalanceHeroCard(
 }
 
 @Composable
-private fun SiteSummaryCard(
-  summary: SiteSummary,
-  onClick: () -> Unit,
-) {
+private fun SiteSummaryCard(summary: SiteSummary, onClick: () -> Unit, onSitePdfClick: () -> Unit) {
   val ext = MaterialTheme.extendedColors
-  val hasEntries = summary.entryCount > 0
-
+  val baakiCol = when {
+    summary.baaki == null -> MaterialTheme.colorScheme.onSurfaceVariant
+    summary.baaki < 0L -> MaterialTheme.colorScheme.error
+    summary.baaki > 0L -> ext.warning
+    else -> ext.success
+  }
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLowest,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    modifier = Modifier.fillMaxWidth().testTag("site_card_${summary.site.id}"),
+    modifier = Modifier.fillMaxWidth(),
   ) {
-    if (!hasEntries) {
-      Row(
-        modifier = Modifier.padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          modifier = Modifier.weight(1f),
-        ) {
-          Box(
-            modifier =
-              Modifier.size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              imageVector = siteIconVector(summary.site.iconType),
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(20.dp),
-            )
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+          Box(modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+            Icon(siteIconVector(summary.site.iconType), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
           }
           Column {
-            Text(
-              text = summary.site.name,
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = summary.subtitle,
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+            Text(summary.site.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(summary.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
+        Text(formatBaakiDisplay(summary.baaki), style = SiteKhataMonoStyles.monoMd, color = baakiCol)
+      }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(
-          text = formatInr(0L),
-          style = SiteKhataMonoStyles.monoSm,
+          text = "${if (summary.totalEkun > 0L) "Ekun ${formatInr(summary.totalEkun)} \u00B7 " else ""}Diya ${formatInr(summary.totalPaid)}",
+          style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-      }
-    } else {
-      Column(
-        modifier = Modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.Top,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-          ) {
-            Box(
-              modifier =
-                Modifier.size(40.dp)
-                  .clip(RoundedCornerShape(12.dp))
-                  .background(MaterialTheme.colorScheme.surfaceContainer),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = siteIconVector(summary.site.iconType),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-            Column {
-              Text(
-                text = summary.site.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              Text(
-                text = summary.subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          Text(
-            text = formatInr(summary.baaki),
-            style = SiteKhataMonoStyles.monoMd,
-            color = if (summary.baaki > 0L) ext.warning else ext.success,
-          )
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(
-            text = "Bill ${formatInr(summary.totalBill)} · Diya ${formatInr(summary.totalPaid)}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Text(
-              text = stringResource(R.string.label_hisab_dekhein),
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            Icon(
-              imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(16.dp),
-            )
-          }
+        OutlinedButton(onClick = onSitePdfClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), shape = RoundedCornerShape(8.dp)) {
+          Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(14.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("Site PDF", style = MaterialTheme.typography.labelSmall)
         }
       }
     }
@@ -688,52 +404,24 @@ private fun SiteSummaryCard(
 }
 
 @Composable
-private fun PartyBaakiCard(
-  partyBalance: PartyBalance,
-  onClick: () -> Unit,
-) {
+private fun PartyDiyaCard(partyBalance: PartyBalance, onClick: () -> Unit, onPdfClick: () -> Unit) {
   Surface(
     shape = RoundedCornerShape(12.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLowest,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    modifier =
-      Modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .clickable(onClick = onClick)
-        .testTag("party_card_${partyBalance.party}"),
+    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
   ) {
-    Row(
-      modifier = Modifier.padding(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-        Text(
-          text = partyBalance.party,
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = partyBalance.detailSummary,
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
+    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+      Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+        Text(partyBalance.party, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${partyBalance.sitesLabel} \u00B7 ${partyBalance.entryCount} entries", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("Cash ${formatInr(partyBalance.cashPaid)} \u00B7 Online ${formatInr(partyBalance.onlinePaid)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
-      Column(horizontalAlignment = Alignment.End) {
-        Text(
-          text = formatInr(partyBalance.baaki),
-          style = SiteKhataMonoStyles.monoMd,
-          color = MaterialTheme.extendedColors.warning,
-        )
-        Text(
-          text = stringResource(R.string.label_baaki),
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+      Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(formatInr(partyBalance.totalPaid), style = SiteKhataMonoStyles.monoMd, color = MaterialTheme.extendedColors.cashOut)
+        OutlinedButton(onClick = onPdfClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), shape = RoundedCornerShape(8.dp)) {
+          Text("PDF", style = MaterialTheme.typography.labelSmall)
+        }
       }
     }
   }
